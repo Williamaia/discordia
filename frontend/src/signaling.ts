@@ -30,28 +30,45 @@ export class SignalingClient {
   private onOpen: () => void
   private onClose: () => void
   private onError: (error: string) => void
+  private onReconnecting: ((attempt: number) => void) | null
   private pingTimer: number | null = null
+  private reconnectTimer: number | null = null
   private intentionalClose = false
+  private reconnectAttempt = 0
+  private readonly maxReconnectAttempts = 8
+  private joinPayload: { name: string; token: string } | null = null
 
   constructor(handlers: {
     onMessage: SignalHandler
     onOpen: () => void
     onClose: () => void
     onError: (error: string) => void
+    onReconnecting?: (attempt: number) => void
   }) {
     this.onMessage = handlers.onMessage
     this.onOpen = handlers.onOpen
     this.onClose = handlers.onClose
     this.onError = handlers.onError
+    this.onReconnecting = handlers.onReconnecting ?? null
+  }
+
+  /** Remember credentials so a dropped socket can re-JOIN automatically. */
+  setJoinPayload(name: string, token: string): void {
+    this.joinPayload = { name, token }
   }
 
   connect(): void {
     this.intentionalClose = false
+    this.clearReconnect()
     this.socket = new WebSocket(wsUrl())
 
     this.socket.onopen = () => {
+      this.reconnectAttempt = 0
       this.startPing()
       this.onOpen()
+      if (this.joinPayload) {
+        this.send({ type: 'JOIN', name: this.joinPayload.name, token: this.joinPayload.token })
+      }
     }
 
     this.socket.onmessage = (event) => {
@@ -64,14 +81,23 @@ export class SignalingClient {
     }
 
     this.socket.onerror = () => {
-      this.onError('Erro na conexão WebSocket.')
+      // onclose will follow; avoid noisy duplicate errors
     }
 
     this.socket.onclose = () => {
       this.stopPing()
-      if (!this.intentionalClose) {
-        this.onClose()
+      this.socket = null
+      if (this.intentionalClose) {
+        return
       }
+      if (this.reconnectAttempt < this.maxReconnectAttempts && this.joinPayload) {
+        this.reconnectAttempt += 1
+        const delay = Math.min(1000 * 2 ** (this.reconnectAttempt - 1), 15_000)
+        this.onReconnecting?.(this.reconnectAttempt)
+        this.reconnectTimer = window.setTimeout(() => this.connect(), delay)
+        return
+      }
+      this.onClose()
     }
   }
 
@@ -84,22 +110,32 @@ export class SignalingClient {
 
   close(): void {
     this.intentionalClose = true
+    this.joinPayload = null
     this.stopPing()
+    this.clearReconnect()
     this.socket?.close()
     this.socket = null
   }
 
   private startPing(): void {
     this.stopPing()
+    // Keepalive for reverse proxies (EasyPanel/Traefik) and server heartbeat
     this.pingTimer = window.setInterval(() => {
       this.send({ type: 'PING' })
-    }, 15_000)
+    }, 10_000)
   }
 
   private stopPing(): void {
     if (this.pingTimer !== null) {
       window.clearInterval(this.pingTimer)
       this.pingTimer = null
+    }
+  }
+
+  private clearReconnect(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
     }
   }
 }

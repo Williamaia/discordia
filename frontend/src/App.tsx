@@ -205,17 +205,20 @@ export default function App() {
 
     const client = new SignalingClient({
       onOpen: () => {
-        client.send({ type: 'JOIN', name, token })
+        // JOIN is sent automatically via setJoinPayload
       },
       onMessage: (msg) => {
         void handleSignalRef.current(msg)
+      },
+      onReconnecting: (attempt) => {
+        setError(`Reconectando… (tentativa ${attempt})`)
       },
       onClose: () => {
         void (async () => {
           if (phaseRef.current === 'join') return
           await cleanup()
           setPhase('join')
-          setError('Conexão perdida.')
+          setError('Conexão perdida. Entre novamente.')
         })()
       },
       onError: (msg) => setError(msg),
@@ -261,6 +264,7 @@ export default function App() {
 
     signalingRef.current = client
     webrtcRef.current = manager
+    client.setJoinPayload(name, token)
     client.connect()
   }
 

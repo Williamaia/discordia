@@ -48,15 +48,23 @@ export class WebRtcManager {
   async init(iceServers: RTCIceServer[], localUserId: string): Promise<void> {
     this.iceServers = iceServers
     this.localUserId = localUserId
-    this.localStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-      video: false,
-    })
-    this.watchSpeaking('local', this.localStream)
+
+    // Drop peer links from a previous WS session (reconnect)
+    for (const id of [...this.peers.keys()]) {
+      this.removePeer(id)
+    }
+
+    if (!this.localStream) {
+      this.localStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      })
+      this.watchSpeaking('local', this.localStream)
+    }
   }
 
   getLocalStream(): MediaStream | null {

@@ -17,8 +17,8 @@ mini-voice:
     turn-username: ${TURN_USERNAME:}
     turn-credential: ${TURN_CREDENTIAL:}
   websocket:
-    heartbeat-interval-ms: ${WS_HEARTBEAT_INTERVAL_MS:15000}
-    heartbeat-timeout-ms: ${WS_HEARTBEAT_TIMEOUT_MS:45000}
+    heartbeat-interval-ms: ${WS_HEARTBEAT_INTERVAL_MS:10000}
+    heartbeat-timeout-ms: ${WS_HEARTBEAT_TIMEOUT_MS:120000}
 
 logging:
   level:
