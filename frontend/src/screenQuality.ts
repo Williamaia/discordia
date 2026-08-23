@@ -26,10 +26,18 @@ export function getScreenQuality(id: ScreenQualityId): ScreenQualityPreset {
 export function displayMediaConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
   return {
     video: {
-      width: { ideal: preset.width, max: preset.width },
-      height: { ideal: preset.height, max: preset.height },
-      frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+      // Prefer ideal only — hard max can make some browsers produce a black track.
+      width: { ideal: preset.width },
+      height: { ideal: preset.height },
+      frameRate: { ideal: preset.frameRate },
     },
-    audio: false,
+    // Optional tab/system audio (Chrome shows a checkbox). Receiver has a separate volume slider.
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      // @ts-expect-error suppressLocalAudioPlayback is Chromium-specific
+      suppressLocalAudioPlayback: true,
+    },
   }
 }

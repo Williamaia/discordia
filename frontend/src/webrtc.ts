@@ -145,9 +145,25 @@ export class WebRtcManager {
     }
 
     pc.ontrack = (event) => {
-      const stream = event.streams[0] ?? new MediaStream([event.track])
-      this.onRemoteStream(remoteUserId, stream)
-      if (event.track.kind === 'audio') {
+      const track = event.track
+      // Prefer a stream that actually contains this track (screen share often arrives alone).
+      let stream = event.streams[0]
+      if (!stream || !stream.getTracks().some((t) => t.id === track.id)) {
+        stream = new MediaStream([track])
+      }
+
+      const deliver = () => this.onRemoteStream(remoteUserId, stream!)
+
+      // Chrome can fire ontrack while the track is still muted → black frame until unmute.
+      if (track.kind === 'video' && track.muted) {
+        track.onunmute = () => {
+          track.onunmute = null
+          deliver()
+        }
+      }
+      deliver()
+
+      if (track.kind === 'audio') {
         this.watchSpeaking(remoteUserId, stream)
       }
     }
@@ -252,7 +268,21 @@ export class WebRtcManager {
 
   async startScreenShare(qualityId: ScreenQualityId = '1080p'): Promise<MediaStream> {
     const preset = getScreenQuality(qualityId)
-    const stream = await navigator.mediaDevices.getDisplayMedia(displayMediaConstraints(preset))
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia(displayMediaConstraints(preset))
+    } catch (e) {
+      // User cancelled the picker
+      if (e instanceof DOMException && e.name === 'NotAllowedError') {
+        throw e
+      }
+      // Some environments reject audio constraints — retry video-only.
+      console.warn('Screen share audio unavailable, using video only.', e)
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: displayMediaConstraints(preset).video,
+        audio: false,
+      })
+    }
     this.screenStream = stream
 
     const videoTrack = stream.getVideoTracks()[0]
@@ -261,28 +291,41 @@ export class WebRtcManager {
       void this.stopScreenShare(true)
     }
 
-    // Browsers may ignore getDisplayMedia max; tighten after capture when supported.
+    // Soften post-capture constraints — hard max has caused black frames on some GPUs.
     try {
       await videoTrack.applyConstraints({
-        width: { ideal: preset.width, max: preset.width },
-        height: { ideal: preset.height, max: preset.height },
-        frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+        width: { ideal: preset.width },
+        height: { ideal: preset.height },
+        frameRate: { ideal: preset.frameRate },
       })
     } catch {
       // Constraints are best-effort
     }
 
     for (const [, pc] of this.peers) {
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
-      if (sender) {
-        await sender.replaceTrack(videoTrack)
-        await this.applyVideoEncoding(sender, preset.maxBitrate, preset.frameRate)
+      const videoSender =
+        pc.getSenders().find((s) => s.track?.kind === 'video') ??
+        pc.getTransceivers().find((t) => t.receiver.track?.kind === 'video')?.sender ??
+        null
+
+      if (videoSender) {
+        await videoSender.replaceTrack(videoTrack)
+        await this.applyVideoEncoding(videoSender, preset.maxBitrate, preset.frameRate)
       } else {
         const newSender = pc.addTrack(videoTrack, stream)
         await this.applyVideoEncoding(newSender, preset.maxBitrate, preset.frameRate)
       }
+
+      // Screen/tab audio (if the user enabled it in the browser picker)
+      for (const audioTrack of stream.getAudioTracks()) {
+        const alreadySending = pc.getSenders().some((s) => s.track?.id === audioTrack.id)
+        if (!alreadySending) {
+          pc.addTrack(audioTrack, stream)
+        }
+      }
     }
 
+    // Renegotiate so the remote peer creates a video receiver for the new track.
     for (const [remoteUserId, pc] of this.peers) {
       await this.createAndSendOffer(remoteUserId, pc)
     }
@@ -310,18 +353,21 @@ export class WebRtcManager {
 
   /** Notify peers/server that local screen share tracks were removed. */
   async stopScreenShare(notifyServer = true): Promise<void> {
-    if (this.screenStream) {
-      this.screenStream.getTracks().forEach((track) => {
-        track.onended = null
-        track.stop()
-      })
-      this.screenStream = null
+    const screenTracks = this.screenStream?.getTracks() ?? []
+    const screenTrackIds = new Set(screenTracks.map((t) => t.id))
+
+    for (const track of screenTracks) {
+      track.onended = null
+      track.stop()
     }
+    this.screenStream = null
 
     for (const [, pc] of this.peers) {
-      const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
-      if (sender) {
-        await sender.replaceTrack(null)
+      for (const sender of pc.getSenders()) {
+        if (!sender.track) continue
+        if (sender.track.kind === 'video' || screenTrackIds.has(sender.track.id)) {
+          await sender.replaceTrack(null)
+        }
       }
     }
 

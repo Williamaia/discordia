@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { JoinForm } from './components/JoinForm'
 import { ParticipantList } from './components/ParticipantList'
 import { RemoteAudio } from './components/RemoteAudio'
@@ -30,6 +30,7 @@ export default function App() {
   const [speakingIds, setSpeakingIds] = useState<Set<string>>(new Set())
   const [screenQuality, setScreenQuality] = useState<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
   const [outputVolume, setOutputVolume] = useState(1)
+  const [shareVolume, setShareVolume] = useState(0.35)
 
   const signalingRef = useRef<SignalingClient | null>(null)
   const webrtcRef = useRef<WebRtcManager | null>(null)
@@ -269,25 +270,43 @@ export default function App() {
     const manager = new WebRtcManager({
       signaling: client,
       onRemoteStream: (userId, stream) => {
+        const videoTracks = stream.getVideoTracks().filter((t) => t.readyState !== 'ended')
+        const audioTracks = stream.getAudioTracks().filter((t) => t.readyState !== 'ended')
+
+        // Screen share stream (video ± tab audio) — keep out of the voice mix.
+        if (videoTracks.length > 0) {
+          const screen = new MediaStream([...videoTracks, ...audioTracks])
+          setScreenStream(screen)
+          const primary = videoTracks[0]
+          primary.onended = () => {
+            setScreenStream((current) => {
+              if (!current) return null
+              const stillLive = current
+                .getVideoTracks()
+                .some((t) => t.readyState !== 'ended' && t.id !== primary.id)
+              return stillLive ? current : null
+            })
+          }
+          return
+        }
+
+        // Mic-only audio
+        if (audioTracks.length === 0) return
         setRemoteStreams((prev) => {
           const next = new Map(prev)
           const existing = next.get(userId)
           if (existing) {
-            stream.getTracks().forEach((track) => {
+            audioTracks.forEach((track) => {
               if (!existing.getTracks().some((t) => t.id === track.id)) {
                 existing.addTrack(track)
               }
             })
             next.set(userId, existing)
           } else {
-            next.set(userId, stream)
+            next.set(userId, new MediaStream(audioTracks))
           }
           return next
         })
-
-        if (stream.getVideoTracks().length > 0) {
-          setScreenStream(new MediaStream(stream.getVideoTracks()))
-        }
       },
       onRemoteStreamRemoved: (userId) => {
         setRemoteStreams((prev) => {
@@ -295,6 +314,10 @@ export default function App() {
           next.delete(userId)
           return next
         })
+        if (screenSharerIdRef.current === userId) {
+          setScreenStream(null)
+          setScreenSharerId(null)
+        }
       },
       onSpeakingChange: updateSpeaking,
       onScreenShareEnded: () => {
@@ -467,12 +490,13 @@ export default function App() {
   }, [cleanup])
 
   const sharer = participants.find((p) => p.userId === screenSharerId)
-  const displayScreenStream = sharingScreen
-    ? screenStream
-    : screenSharerId && screenSharerId !== localUserId
-      ? screenStream
-      : null
+  const displayScreenStream = screenStream
   const isLive = Boolean(displayScreenStream)
+  const screenAudioStream = useMemo(() => {
+    if (!displayScreenStream || sharingScreen) return null
+    const tracks = displayScreenStream.getAudioTracks().filter((t) => t.readyState !== 'ended')
+    return tracks.length > 0 ? new MediaStream(tracks) : null
+  }, [displayScreenStream, sharingScreen])
 
   if (phase === 'join' || phase === 'connecting') {
     return (
@@ -552,12 +576,15 @@ export default function App() {
         sharingScreen={sharingScreen}
         screenQuality={screenQuality}
         outputVolume={outputVolume}
+        shareVolume={shareVolume}
+        hasShareAudio={Boolean(screenAudioStream)}
         onToggleMic={() => void toggleMic()}
         onToggleDeafen={() => void toggleDeafen()}
         onToggleNoise={() => void toggleNoise()}
         onToggleScreen={() => void toggleScreen()}
         onScreenQualityChange={setScreenQuality}
         onOutputVolumeChange={setOutputVolume}
+        onShareVolumeChange={setShareVolume}
         onFullscreen={() => void requestStageFullscreen()}
         onLeave={() => void leaveRoom()}
       />
@@ -566,12 +593,20 @@ export default function App() {
         {[...remoteStreams.entries()].map(([userId, stream]) =>
           stream.getAudioTracks().length > 0 ? (
             <RemoteAudio
-              key={userId}
+              key={`voice-${userId}`}
               stream={stream}
               muted={deafened}
               volume={outputVolume}
             />
           ) : null,
+        )}
+        {screenAudioStream && (
+          <RemoteAudio
+            key="screen-share-audio"
+            stream={screenAudioStream}
+            muted={deafened}
+            volume={shareVolume}
+          />
         )}
       </div>
     </div>

@@ -649,9 +649,34 @@ select {
 
 .dock-volume {
   justify-self: end;
-  gap: 0.55rem;
+  gap: 0.65rem;
   color: var(--ink-muted);
-  min-width: 140px;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.dock-volume-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ink-faint);
+}
+
+.dock-volume-group.is-dim {
+  opacity: 0.45;
+}
+
+.dock-volume-group input[type='range'] {
+  width: 88px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.dock-volume-group input[type='range']:disabled {
+  cursor: not-allowed;
 }
 
 .voice-signal {
@@ -751,12 +776,6 @@ select {
 .dock-quality-pill select:disabled {
   opacity: 0.55;
   cursor: not-allowed;
-}
-
-.dock-volume input[type='range'] {
-  width: 110px;
-  accent-color: var(--accent);
-  cursor: pointer;
 }
 
 .sr-only {

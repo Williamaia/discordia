@@ -31,7 +31,19 @@ export function ScreenStage({
   useEffect(() => {
     const el = videoRef.current
     if (!el) return
+    if (!stream) {
+      el.srcObject = null
+      return
+    }
     el.srcObject = stream
+    // Always muted: unmuted remote video is blocked by autoplay policy → black frame.
+    el.muted = true
+    void el.play().catch(() => {
+      // Retry once after a tick (some browsers need the element attached first).
+      window.setTimeout(() => {
+        void el.play().catch(() => {})
+      }, 100)
+    })
   }, [stream])
 
   useEffect(() => {
@@ -56,7 +68,8 @@ export function ScreenStage({
     }
   }, [stageRef])
 
-  const hasStream = Boolean(stream && sharerName)
+  const hasStream = Boolean(stream)
+  const label = sharerName ?? (isLocal ? 'Você' : 'Alguém')
 
   return (
     <section ref={stageRef} className="stage-card" data-testid="screen-stage">
@@ -67,7 +80,9 @@ export function ScreenStage({
           </span>
           <div>
             <h2 className="stage-title">{channelName}</h2>
-            <p className="stage-subtitle">Canal de voz</p>
+            <p className="stage-subtitle">
+              {hasStream ? `${label} está transmitindo` : 'Canal de voz'}
+            </p>
           </div>
         </div>
         <div className="stage-badges">
@@ -84,7 +99,7 @@ export function ScreenStage({
             ref={videoRef}
             autoPlay
             playsInline
-            muted={isLocal}
+            muted
             className="screen-video"
             onDoubleClick={() => void toggleFullscreen()}
           />
