@@ -89,10 +89,10 @@ Na tela **+ Serviço**, escolha **Compose** (não Aplicativo).
    CORS_ALLOWED_ORIGINS=https://SEU_DOMINIO
    STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
    ```
-4. Domínio público no serviço **`proxy`** (porta **80**) — ex.: `discordia.seudominio.com` + SSL
+4. Domínio público no serviço **`discordia`** (porta **80**) — o EasyPanel já cria `*.easypanel.host`
 5. Deploy / Rebuild
 
-O serviço `proxy` encaminha `/` → frontend e `/api` + `/ws` → backend.
+O serviço `discordia` (nginx) encaminha `/` → frontend e `/api` + `/ws` → backend.
 
 ## Produção na Hostinger (VPS + Docker)
 
