@@ -78,6 +78,80 @@ cd backend && mvn test
 cd frontend && npm test
 ```
 
+## Produção na Hostinger (VPS + Docker)
+
+> Precisa de **VPS com Docker** (template Ubuntu + Docker). Hospedagem compartilhada não serve.
+
+### 1. VPS e domínio
+
+1. Crie um VPS Hostinger com template **Docker**
+2. Aponte um registro **A** do domínio para o IP do VPS (ex.: `discordia.seudominio.com`)
+3. No firewall do VPS, libere **80** e **443** TCP
+
+### 2. Clonar e configurar
+
+```bash
+ssh root@SEU_IP_VPS
+
+git clone https://github.com/Williamaia/discordia.git
+cd discordia
+cp .env.example .env
+nano .env
+```
+
+Repo privado: use um [Personal Access Token](https://github.com/settings/tokens) no `git clone`, ou chave SSH.
+
+Exemplo de `.env`:
+
+```env
+DOMAIN=discordia.seudominio.com
+ROOM_TOKENS=token-amigo1,token-amigo2
+ROOM_MAX_USERS=10
+CORS_ALLOWED_ORIGINS=https://discordia.seudominio.com
+STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+```
+
+### 3. Subir com HTTPS (script)
+
+```bash
+sudo apt update && sudo apt install -y certbot
+chmod +x scripts/*.sh
+./scripts/hostinger-up.sh
+```
+
+O script:
+
+1. Gera `nginx/nginx.prod.conf` a partir do `DOMAIN`
+2. Emite certificado Let's Encrypt (se ainda não existir)
+3. Sobe `docker-compose.prod.yml` (HTTP→HTTPS, WSS, API)
+
+Abra `https://seu.dominio` e entre com um token do `.env`.
+
+### 4. Comandos úteis
+
+```bash
+# logs
+docker compose -f docker-compose.prod.yml logs -f
+
+# rebuild após git pull
+git pull
+./scripts/prepare-prod.sh
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+
+# renovar certificado (cron mensal)
+sudo certbot renew
+docker compose -f docker-compose.prod.yml exec nginx nginx -s reload
+```
+
+### 5. TURN (opcional)
+
+Se áudio/tela falhar em 4G/CGNAT, configure `TURN_*` no `.env` e:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env --profile turn up -d
+docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate backend
+```
+
 ## Produção em VPS Linux (domínio + HTTPS)
 
 ### 1. Pré-requisitos
@@ -89,7 +163,7 @@ cd frontend && npm test
 ### 2. Configurar ambiente
 
 ```bash
-git clone <seu-repo> mini-voice && cd mini-voice
+git clone https://github.com/Williamaia/discordia.git && cd discordia
 cp .env.example .env
 ```
 
@@ -102,38 +176,20 @@ CORS_ALLOWED_ORIGINS=https://voice.seudominio.com
 STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
 ```
 
-### 3. Certificado Let's Encrypt
-
-Exemplo com Certbot (nginx do host ou container one-shot):
+### 3. Certificado e stack de produção
 
 ```bash
-# No host, com porta 80 livre temporariamente:
-sudo certbot certonly --standalone -d voice.seudominio.com
+chmod +x scripts/*.sh
+sudo apt install -y certbot   # se necessário
+./scripts/hostinger-up.sh
 ```
 
-Monte os certificados no serviço nginx (ajuste `docker-compose` para produção):
-
-```yaml
-  nginx:
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/nginx.prod.conf:/etc/nginx/conf.d/default.conf:ro
-      - /etc/letsencrypt:/etc/letsencrypt:ro
-      - ./certbot/www:/var/www/certbot:ro
-```
-
-Gere o conf de produção:
+Ou manualmente:
 
 ```bash
-sed "s/__DOMAIN__/voice.seudominio.com/g" nginx/nginx.conf.template > nginx/nginx.prod.conf
-```
-
-Suba o stack:
-
-```bash
-docker compose up -d --build
+./scripts/prepare-prod.sh
+sudo certbot certonly --standalone -d "$DOMAIN"
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build
 ```
 
 ### 4. Ativar TURN (coturn) — opcional, recomendado atrás de NAT restrito
@@ -151,10 +207,10 @@ TURN_URLS=turn:voice.seudominio.com:3478?transport=udp,turn:voice.seudominio.com
 2. Suba o perfil TURN:
 
 ```bash
-docker compose --profile turn up -d
+docker compose -f docker-compose.prod.yml --env-file .env --profile turn up -d
 ```
 
-3. Reinicie o backend para publicar a nova `TURN_URLS` em `/api/ice-config`.
+3. Recrie o backend para publicar a nova `TURN_URLS` em `/api/ice-config`.
 
 A arquitetura não muda: o frontend já consome ICE via API.
 

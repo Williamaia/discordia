@@ -28,3 +28,6 @@ frontend/dist/
 
 # Scratch logo sources
 frontend/public/logo-source.png
+
+# Generated on the server from DOMAIN
+nginx/nginx.prod.conf
