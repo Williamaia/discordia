@@ -29,6 +29,9 @@ export class WebRtcManager {
   private audioContexts = new Map<string, { ctx: AudioContext; analyser: AnalyserNode; raf: number }>()
   private makingOffer = new Set<string>()
   private ignoreOffer = new Set<string>()
+  /** Outbound screen-share senders kept across stop/start so replaceTrack works without refresh. */
+  private screenVideoSenders = new Map<string, RTCRtpSender>()
+  private screenAudioSenders = new Map<string, RTCRtpSender[]>()
 
   constructor(options: {
     signaling: SignalingClient
@@ -121,8 +124,17 @@ export class WebRtcManager {
       }
     }
     if (this.screenStream) {
-      for (const track of this.screenStream.getVideoTracks()) {
-        pc.addTrack(track, this.screenStream)
+      const videoTrack = this.screenStream.getVideoTracks()[0]
+      if (videoTrack) {
+        const sender = pc.addTrack(videoTrack, this.screenStream)
+        this.screenVideoSenders.set(remoteUserId, sender)
+      }
+      const audioSenders: RTCRtpSender[] = []
+      for (const audioTrack of this.screenStream.getAudioTracks()) {
+        audioSenders.push(pc.addTrack(audioTrack, this.screenStream))
+      }
+      if (audioSenders.length > 0) {
+        this.screenAudioSenders.set(remoteUserId, audioSenders)
       }
     }
 
@@ -286,12 +298,16 @@ export class WebRtcManager {
     this.screenStream = stream
 
     const videoTrack = stream.getVideoTracks()[0]
+    if (!videoTrack) {
+      stream.getTracks().forEach((t) => t.stop())
+      this.screenStream = null
+      throw new Error('Nenhuma faixa de vídeo no compartilhamento.')
+    }
     videoTrack.contentHint = 'detail'
     videoTrack.onended = () => {
       void this.stopScreenShare(true)
     }
 
-    // Soften post-capture constraints — hard max has caused black frames on some GPUs.
     try {
       await videoTrack.applyConstraints({
         width: { ideal: preset.width },
@@ -302,32 +318,60 @@ export class WebRtcManager {
       // Constraints are best-effort
     }
 
-    for (const [, pc] of this.peers) {
-      const videoSender =
-        pc.getSenders().find((s) => s.track?.kind === 'video') ??
-        pc.getTransceivers().find((t) => t.receiver.track?.kind === 'video')?.sender ??
-        null
+    const peersNeedingOffer: string[] = []
+
+    for (const [remoteUserId, pc] of this.peers) {
+      let needsOffer = false
+
+      let videoSender = this.screenVideoSenders.get(remoteUserId)
+      if (videoSender && !pc.getSenders().includes(videoSender)) {
+        this.screenVideoSenders.delete(remoteUserId)
+        videoSender = undefined
+      }
 
       if (videoSender) {
         await videoSender.replaceTrack(videoTrack)
         await this.applyVideoEncoding(videoSender, preset.maxBitrate, preset.frameRate)
       } else {
-        const newSender = pc.addTrack(videoTrack, stream)
-        await this.applyVideoEncoding(newSender, preset.maxBitrate, preset.frameRate)
+        videoSender = pc.addTrack(videoTrack, stream)
+        this.screenVideoSenders.set(remoteUserId, videoSender)
+        await this.applyVideoEncoding(videoSender, preset.maxBitrate, preset.frameRate)
+        needsOffer = true
       }
 
-      // Screen/tab audio (if the user enabled it in the browser picker)
-      for (const audioTrack of stream.getAudioTracks()) {
-        const alreadySending = pc.getSenders().some((s) => s.track?.id === audioTrack.id)
-        if (!alreadySending) {
-          pc.addTrack(audioTrack, stream)
+      const audioSenders = (this.screenAudioSenders.get(remoteUserId) ?? []).filter((s) =>
+        pc.getSenders().includes(s),
+      )
+      const nextAudioSenders: RTCRtpSender[] = []
+      const screenAudioTracks = stream.getAudioTracks()
+
+      for (let i = 0; i < Math.max(screenAudioTracks.length, audioSenders.length); i++) {
+        const track = screenAudioTracks[i]
+        const existing = audioSenders[i]
+        if (track && existing) {
+          await existing.replaceTrack(track)
+          nextAudioSenders.push(existing)
+        } else if (track && !existing) {
+          nextAudioSenders.push(pc.addTrack(track, stream))
+          needsOffer = true
+        } else if (!track && existing) {
+          await existing.replaceTrack(null)
+          nextAudioSenders.push(existing)
         }
+      }
+      this.screenAudioSenders.set(remoteUserId, nextAudioSenders)
+
+      if (needsOffer) {
+        peersNeedingOffer.push(remoteUserId)
       }
     }
 
-    // Renegotiate so the remote peer creates a video receiver for the new track.
-    for (const [remoteUserId, pc] of this.peers) {
-      await this.createAndSendOffer(remoteUserId, pc)
+    // Only renegotiate when a new m-line was added; replaceTrack alone is enough on restart.
+    for (const remoteUserId of peersNeedingOffer) {
+      const pc = this.peers.get(remoteUserId)
+      if (pc) {
+        await this.createAndSendOffer(remoteUserId, pc)
+      }
     }
 
     return stream
@@ -354,22 +398,34 @@ export class WebRtcManager {
   /** Notify peers/server that local screen share tracks were removed. */
   async stopScreenShare(notifyServer = true): Promise<void> {
     const screenTracks = this.screenStream?.getTracks() ?? []
-    const screenTrackIds = new Set(screenTracks.map((t) => t.id))
+
+    // Detach from peer connections first, then stop media tracks.
+    for (const [remoteUserId, pc] of this.peers) {
+      const videoSender = this.screenVideoSenders.get(remoteUserId)
+      if (videoSender && pc.getSenders().includes(videoSender)) {
+        try {
+          await videoSender.replaceTrack(null)
+        } catch (e) {
+          console.warn('Failed to clear screen video sender', e)
+        }
+      }
+
+      const audioSenders = this.screenAudioSenders.get(remoteUserId) ?? []
+      for (const sender of audioSenders) {
+        if (!pc.getSenders().includes(sender)) continue
+        try {
+          await sender.replaceTrack(null)
+        } catch (e) {
+          console.warn('Failed to clear screen audio sender', e)
+        }
+      }
+    }
 
     for (const track of screenTracks) {
       track.onended = null
       track.stop()
     }
     this.screenStream = null
-
-    for (const [, pc] of this.peers) {
-      for (const sender of pc.getSenders()) {
-        if (!sender.track) continue
-        if (sender.track.kind === 'video' || screenTrackIds.has(sender.track.id)) {
-          await sender.replaceTrack(null)
-        }
-      }
-    }
 
     if (notifyServer) {
       this.signaling.send({ type: 'SCREEN_SHARE_STOP' })
@@ -383,6 +439,8 @@ export class WebRtcManager {
       pc.close()
       this.peers.delete(remoteUserId)
     }
+    this.screenVideoSenders.delete(remoteUserId)
+    this.screenAudioSenders.delete(remoteUserId)
     this.stopSpeakingWatch(remoteUserId)
     this.onRemoteStreamRemoved(remoteUserId)
   }
@@ -434,6 +492,8 @@ export class WebRtcManager {
       this.removePeer(userId)
     }
     await this.stopScreenShare(false)
+    this.screenVideoSenders.clear()
+    this.screenAudioSenders.clear()
     this.localStream?.getTracks().forEach((t) => t.stop())
     this.localStream = null
     this.stopSpeakingWatch('local')
