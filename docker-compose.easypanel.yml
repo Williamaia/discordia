@@ -1,6 +1,5 @@
-# EasyPanel → Compose
-# Arquivo: docker-compose.easypanel.yml
-# Sem container_name / sem ports (o EasyPanel expõe o domínio no serviço "proxy").
+# Alias of docker-compose.yml for EasyPanel docs. Prefer docker-compose.yml in the panel.
+# Same stack: backend + frontend + proxy (no host port binding).
 
 services:
   backend:

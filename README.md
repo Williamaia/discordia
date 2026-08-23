@@ -42,14 +42,12 @@ Browser ──STUN/TURN──► (NAT traversal; TURN opcional)
 
 ```bash
 cp .env.example .env
-# edite ROOM_TOKENS se quiser
-
-docker compose up -d --build
+docker compose -f docker-compose.local.yml up -d --build
 ```
 
 Abra **http://localhost**
 
-Token padrão de desenvolvimento: `dev-token-abc123`
+Token padrão de desenvolvimento: veja `ROOM_TOKENS` no `.env`
 
 ### Desenvolvimento sem Docker
 
