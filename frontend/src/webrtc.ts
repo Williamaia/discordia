@@ -1,5 +1,6 @@
 import type { SignalMessage } from './types'
 import type { SignalingClient } from './signaling'
+import { getProcessedMicrophoneStream } from './audioConstraints'
 import {
   displayMediaConstraints,
   getScreenQuality,
@@ -55,14 +56,7 @@ export class WebRtcManager {
     }
 
     if (!this.localStream) {
-      this.localStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      })
+      this.localStream = await getProcessedMicrophoneStream()
       this.watchSpeaking('local', this.localStream)
     }
   }
