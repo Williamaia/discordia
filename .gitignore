@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/target/
+dist/
+build/
+
+# Local tooling
+.tools/
+
+# Env / secrets
+.env
+*.pem
+*.key
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Vite
+frontend/dist/
+
+# Scratch logo sources
+frontend/public/logo-source.png

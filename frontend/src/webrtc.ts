@@ -1,0 +1,372 @@
+import type { SignalMessage } from './types'
+import type { SignalingClient } from './signaling'
+import {
+  displayMediaConstraints,
+  getScreenQuality,
+  type ScreenQualityId,
+} from './screenQuality'
+
+type PeerMap = Map<string, RTCPeerConnection>
+
+/**
+ * Full-mesh WebRTC: each local peer connects to every remote participant.
+ * Audio uses getUserMedia; screen uses getDisplayMedia and replaces/adds a video track.
+ */
+export class WebRtcManager {
+  private peers: PeerMap = new Map()
+  private localStream: MediaStream | null = null
+  private screenStream: MediaStream | null = null
+  private iceServers: RTCIceServer[] = []
+  private localUserId: string | null = null
+  private signaling: SignalingClient
+  private micEnabled = true
+  private onRemoteStream: (userId: string, stream: MediaStream) => void
+  private onRemoteStreamRemoved: (userId: string) => void
+  private onSpeakingChange: (userId: string, speaking: boolean) => void
+  private onScreenShareEnded: () => void
+  private onError: (message: string) => void
+  private audioContexts = new Map<string, { ctx: AudioContext; analyser: AnalyserNode; raf: number }>()
+  private makingOffer = new Set<string>()
+  private ignoreOffer = new Set<string>()
+
+  constructor(options: {
+    signaling: SignalingClient
+    onRemoteStream: (userId: string, stream: MediaStream) => void
+    onRemoteStreamRemoved: (userId: string) => void
+    onSpeakingChange: (userId: string, speaking: boolean) => void
+    onScreenShareEnded: () => void
+    onError: (message: string) => void
+  }) {
+    this.signaling = options.signaling
+    this.onRemoteStream = options.onRemoteStream
+    this.onRemoteStreamRemoved = options.onRemoteStreamRemoved
+    this.onSpeakingChange = options.onSpeakingChange
+    this.onScreenShareEnded = options.onScreenShareEnded
+    this.onError = options.onError
+  }
+
+  async init(iceServers: RTCIceServer[], localUserId: string): Promise<void> {
+    this.iceServers = iceServers
+    this.localUserId = localUserId
+    this.localStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    })
+    this.watchSpeaking('local', this.localStream)
+  }
+
+  getLocalStream(): MediaStream | null {
+    return this.localStream
+  }
+
+  isMicEnabled(): boolean {
+    return this.micEnabled
+  }
+
+  async setMicEnabled(enabled: boolean): Promise<void> {
+    this.micEnabled = enabled
+    this.localStream?.getAudioTracks().forEach((track) => {
+      track.enabled = enabled
+    })
+    this.signaling.send({ type: 'MIC_STATE', micEnabled: enabled })
+  }
+
+  /** Polite peer = lexicographically greater userId (avoids glare). */
+  private isPolite(remoteUserId: string): boolean {
+    if (!this.localUserId) return false
+    return this.localUserId > remoteUserId
+  }
+
+  async connectToPeer(remoteUserId: string, initiator: boolean): Promise<void> {
+    if (this.peers.has(remoteUserId) || remoteUserId === this.localUserId) {
+      return
+    }
+
+    const pc = this.createPeerConnection(remoteUserId)
+    this.peers.set(remoteUserId, pc)
+
+    if (this.localStream) {
+      for (const track of this.localStream.getTracks()) {
+        pc.addTrack(track, this.localStream)
+      }
+    }
+    if (this.screenStream) {
+      for (const track of this.screenStream.getVideoTracks()) {
+        pc.addTrack(track, this.screenStream)
+      }
+    }
+
+    if (initiator) {
+      await this.createAndSendOffer(remoteUserId, pc)
+    }
+  }
+
+  private createPeerConnection(remoteUserId: string): RTCPeerConnection {
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers })
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        this.signaling.send({
+          type: 'ICE_CANDIDATE',
+          targetUserId: remoteUserId,
+          candidate: event.candidate.toJSON(),
+        })
+      }
+    }
+
+    pc.ontrack = (event) => {
+      const stream = event.streams[0] ?? new MediaStream([event.track])
+      this.onRemoteStream(remoteUserId, stream)
+      if (event.track.kind === 'audio') {
+        this.watchSpeaking(remoteUserId, stream)
+      }
+    }
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        this.removePeer(remoteUserId)
+      }
+    }
+
+    return pc
+  }
+
+  private async createAndSendOffer(remoteUserId: string, pc: RTCPeerConnection): Promise<void> {
+    try {
+      this.makingOffer.add(remoteUserId)
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      this.signaling.send({
+        type: 'OFFER',
+        targetUserId: remoteUserId,
+        sdp: offer.sdp,
+      })
+    } catch (e) {
+      this.onError('Falha ao criar oferta WebRTC.')
+      console.error(e)
+    } finally {
+      this.makingOffer.delete(remoteUserId)
+    }
+  }
+
+  async handleSignal(message: SignalMessage): Promise<void> {
+    const remoteUserId = message.userId
+    if (!remoteUserId) return
+
+    switch (message.type) {
+      case 'OFFER':
+        await this.handleOffer(remoteUserId, message.sdp)
+        break
+      case 'ANSWER':
+        await this.handleAnswer(remoteUserId, message.sdp)
+        break
+      case 'ICE_CANDIDATE':
+        await this.handleIce(remoteUserId, message.candidate)
+        break
+      default:
+        break
+    }
+  }
+
+  private async handleOffer(remoteUserId: string, sdp?: string): Promise<void> {
+    if (!sdp) return
+
+    let pc = this.peers.get(remoteUserId)
+    if (!pc) {
+      await this.connectToPeer(remoteUserId, false)
+      pc = this.peers.get(remoteUserId)
+    }
+    if (!pc) return
+
+    const offerCollision =
+      this.makingOffer.has(remoteUserId) || pc.signalingState !== 'stable'
+
+    const polite = this.isPolite(remoteUserId)
+    if (offerCollision) {
+      if (!polite) {
+        this.ignoreOffer.add(remoteUserId)
+        return
+      }
+      await pc.setLocalDescription({ type: 'rollback' })
+    }
+    this.ignoreOffer.delete(remoteUserId)
+
+    await pc.setRemoteDescription({ type: 'offer', sdp })
+    const answer = await pc.createAnswer()
+    await pc.setLocalDescription(answer)
+    this.signaling.send({
+      type: 'ANSWER',
+      targetUserId: remoteUserId,
+      sdp: answer.sdp,
+    })
+  }
+
+  private async handleAnswer(remoteUserId: string, sdp?: string): Promise<void> {
+    const pc = this.peers.get(remoteUserId)
+    if (!pc || !sdp) return
+    if (this.ignoreOffer.has(remoteUserId)) return
+    await pc.setRemoteDescription({ type: 'answer', sdp })
+  }
+
+  private async handleIce(remoteUserId: string, candidate?: RTCIceCandidateInit): Promise<void> {
+    const pc = this.peers.get(remoteUserId)
+    if (!pc || !candidate) return
+    try {
+      await pc.addIceCandidate(candidate)
+    } catch (e) {
+      if (!this.ignoreOffer.has(remoteUserId)) {
+        console.warn('ICE candidate error', e)
+      }
+    }
+  }
+
+  async startScreenShare(qualityId: ScreenQualityId = '1080p'): Promise<MediaStream> {
+    const preset = getScreenQuality(qualityId)
+    const stream = await navigator.mediaDevices.getDisplayMedia(displayMediaConstraints(preset))
+    this.screenStream = stream
+
+    const videoTrack = stream.getVideoTracks()[0]
+    videoTrack.contentHint = 'detail'
+    videoTrack.onended = () => {
+      void this.stopScreenShare(true)
+    }
+
+    // Browsers may ignore getDisplayMedia max; tighten after capture when supported.
+    try {
+      await videoTrack.applyConstraints({
+        width: { ideal: preset.width, max: preset.width },
+        height: { ideal: preset.height, max: preset.height },
+        frameRate: { ideal: preset.frameRate, max: preset.frameRate },
+      })
+    } catch {
+      // Constraints are best-effort
+    }
+
+    for (const [, pc] of this.peers) {
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
+      if (sender) {
+        await sender.replaceTrack(videoTrack)
+        await this.applyVideoEncoding(sender, preset.maxBitrate, preset.frameRate)
+      } else {
+        const newSender = pc.addTrack(videoTrack, stream)
+        await this.applyVideoEncoding(newSender, preset.maxBitrate, preset.frameRate)
+      }
+    }
+
+    for (const [remoteUserId, pc] of this.peers) {
+      await this.createAndSendOffer(remoteUserId, pc)
+    }
+
+    return stream
+  }
+
+  private async applyVideoEncoding(
+    sender: RTCRtpSender,
+    maxBitrate: number,
+    maxFramerate: number,
+  ): Promise<void> {
+    try {
+      const params = sender.getParameters()
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}]
+      }
+      params.encodings[0].maxBitrate = maxBitrate
+      params.encodings[0].maxFramerate = maxFramerate
+      await sender.setParameters(params)
+    } catch {
+      // Encoding limits are best-effort across browsers
+    }
+  }
+
+  /** Notify peers/server that local screen share tracks were removed. */
+  async stopScreenShare(notifyServer = true): Promise<void> {
+    if (this.screenStream) {
+      this.screenStream.getTracks().forEach((track) => {
+        track.onended = null
+        track.stop()
+      })
+      this.screenStream = null
+    }
+
+    for (const [, pc] of this.peers) {
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
+      if (sender) {
+        await sender.replaceTrack(null)
+      }
+    }
+
+    if (notifyServer) {
+      this.signaling.send({ type: 'SCREEN_SHARE_STOP' })
+      this.onScreenShareEnded()
+    }
+  }
+
+  removePeer(remoteUserId: string): void {
+    const pc = this.peers.get(remoteUserId)
+    if (pc) {
+      pc.close()
+      this.peers.delete(remoteUserId)
+    }
+    this.stopSpeakingWatch(remoteUserId)
+    this.onRemoteStreamRemoved(remoteUserId)
+  }
+
+  private watchSpeaking(userId: string, stream: MediaStream): void {
+    this.stopSpeakingWatch(userId)
+    const audioTracks = stream.getAudioTracks()
+    if (audioTracks.length === 0) return
+
+    try {
+      const ctx = new AudioContext()
+      const source = ctx.createMediaStreamSource(stream)
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 512
+      source.connect(analyser)
+      const data = new Uint8Array(analyser.frequencyBinCount)
+      let speaking = false
+
+      const tick = () => {
+        analyser.getByteFrequencyData(data)
+        const avg = data.reduce((a, b) => a + b, 0) / data.length
+        const next = avg > 18
+        if (next !== speaking) {
+          speaking = next
+          this.onSpeakingChange(userId === 'local' ? (this.localUserId ?? 'local') : userId, speaking)
+        }
+        const raf = requestAnimationFrame(tick)
+        const entry = this.audioContexts.get(userId)
+        if (entry) entry.raf = raf
+      }
+
+      const raf = requestAnimationFrame(tick)
+      this.audioContexts.set(userId, { ctx, analyser, raf })
+    } catch {
+      // Speaking indicator is best-effort
+    }
+  }
+
+  private stopSpeakingWatch(userId: string): void {
+    const entry = this.audioContexts.get(userId)
+    if (!entry) return
+    cancelAnimationFrame(entry.raf)
+    void entry.ctx.close()
+    this.audioContexts.delete(userId)
+  }
+
+  async destroy(): Promise<void> {
+    for (const userId of [...this.peers.keys()]) {
+      this.removePeer(userId)
+    }
+    await this.stopScreenShare(false)
+    this.localStream?.getTracks().forEach((t) => t.stop())
+    this.localStream = null
+    this.stopSpeakingWatch('local')
+    if (this.localUserId) {
+      this.stopSpeakingWatch(this.localUserId)
+    }
+  }
+}

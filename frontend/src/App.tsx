@@ -1,0 +1,429 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Controls } from './components/Controls'
+import { JoinForm } from './components/JoinForm'
+import { ParticipantList } from './components/ParticipantList'
+import { RemoteAudio } from './components/RemoteAudio'
+import { ScreenStage } from './components/ScreenStage'
+import { SignalingClient, fetchIceConfig } from './signaling'
+import { DEFAULT_SCREEN_QUALITY, type ScreenQualityId } from './screenQuality'
+import type { Participant, SignalMessage } from './types'
+import { WebRtcManager } from './webrtc'
+
+type Phase = 'join' | 'connecting' | 'room'
+
+export default function App() {
+  const [phase, setPhase] = useState<Phase>('join')
+  const [error, setError] = useState<string | null>(null)
+  const [localUserId, setLocalUserId] = useState<string | null>(null)
+  const [participants, setParticipants] = useState<Participant[]>([])
+  const [participantCount, setParticipantCount] = useState(0)
+  const [maxUsers, setMaxUsers] = useState(10)
+  const [micEnabled, setMicEnabled] = useState(true)
+  const [sharingScreen, setSharingScreen] = useState(false)
+  const [screenSharerId, setScreenSharerId] = useState<string | null>(null)
+  const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map())
+  const [screenStream, setScreenStream] = useState<MediaStream | null>(null)
+  const [speakingIds, setSpeakingIds] = useState<Set<string>>(new Set())
+  const [screenQuality, setScreenQuality] = useState<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
+
+  const signalingRef = useRef<SignalingClient | null>(null)
+  const webrtcRef = useRef<WebRtcManager | null>(null)
+  const localUserIdRef = useRef<string | null>(null)
+  const phaseRef = useRef<Phase>('join')
+  const screenSharerIdRef = useRef<string | null>(null)
+  const screenShareWaiter = useRef<{
+    resolve: () => void
+    reject: (err: Error) => void
+  } | null>(null)
+
+  const screenQualityRef = useRef<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
+
+  useEffect(() => {
+    phaseRef.current = phase
+  }, [phase])
+
+  useEffect(() => {
+    screenSharerIdRef.current = screenSharerId
+  }, [screenSharerId])
+
+  useEffect(() => {
+    screenQualityRef.current = screenQuality
+  }, [screenQuality])
+
+  const updateSpeaking = useCallback((userId: string, speaking: boolean) => {
+    setSpeakingIds((prev) => {
+      const next = new Set(prev)
+      if (speaking) next.add(userId)
+      else next.delete(userId)
+      return next
+    })
+  }, [])
+
+  const cleanup = useCallback(async () => {
+    await webrtcRef.current?.destroy()
+    webrtcRef.current = null
+    signalingRef.current?.close()
+    signalingRef.current = null
+    setRemoteStreams(new Map())
+    setScreenStream(null)
+    setParticipants([])
+    setLocalUserId(null)
+    localUserIdRef.current = null
+    setSharingScreen(false)
+    setScreenSharerId(null)
+    setSpeakingIds(new Set())
+    setMicEnabled(true)
+  }, [])
+
+  const leaveRoom = useCallback(async () => {
+    signalingRef.current?.send({ type: 'LEAVE' })
+    await cleanup()
+    setPhase('join')
+  }, [cleanup])
+
+  const handleSignalRef = useRef<(message: SignalMessage) => Promise<void>>(async () => {})
+
+  handleSignalRef.current = async (message: SignalMessage) => {
+    const webrtc = webrtcRef.current
+
+    switch (message.type) {
+      case 'JOINED': {
+        const me = message.userId!
+        setLocalUserId(me)
+        localUserIdRef.current = me
+        setParticipants(message.participants ?? [])
+        setParticipantCount(message.participantCount ?? 0)
+        setMaxUsers(message.maxUsers ?? 10)
+        setScreenSharerId(message.screenSharerId ?? null)
+        setPhase('room')
+        setError(null)
+
+        try {
+          const iceServers = await fetchIceConfig()
+          const manager = webrtcRef.current
+          if (!manager) return
+          await manager.init(iceServers, me)
+
+          for (const p of message.participants ?? []) {
+            if (p.userId !== me) {
+              await manager.connectToPeer(p.userId, true)
+            }
+          }
+        } catch (e) {
+          console.error(e)
+          setError(e instanceof Error ? e.message : 'Falha ao iniciar mídia.')
+          await leaveRoom()
+        }
+        break
+      }
+      case 'USER_JOINED': {
+        if (!message.participant) break
+        setParticipants((prev) => {
+          if (prev.some((p) => p.userId === message.participant!.userId)) return prev
+          return [...prev, message.participant!]
+        })
+        setParticipantCount(message.participantCount ?? 0)
+        setMaxUsers(message.maxUsers ?? 10)
+        break
+      }
+      case 'USER_LEFT': {
+        if (!message.userId) break
+        setParticipants((prev) => prev.filter((p) => p.userId !== message.userId))
+        setParticipantCount(message.participantCount ?? 0)
+        setMaxUsers(message.maxUsers ?? 10)
+        if (message.screenSharerId !== undefined) {
+          setScreenSharerId(message.screenSharerId ?? null)
+        }
+        webrtc?.removePeer(message.userId)
+        setRemoteStreams((prev) => {
+          const next = new Map(prev)
+          next.delete(message.userId!)
+          return next
+        })
+        break
+      }
+      case 'OFFER':
+      case 'ANSWER':
+      case 'ICE_CANDIDATE':
+        await webrtc?.handleSignal(message)
+        break
+      case 'MIC_STATE': {
+        if (!message.userId || message.micEnabled === undefined) break
+        setParticipants((prev) =>
+          prev.map((p) =>
+            p.userId === message.userId ? { ...p, micEnabled: message.micEnabled! } : p,
+          ),
+        )
+        break
+      }
+      case 'SCREEN_SHARE_STARTED': {
+        const id = message.userId ?? message.screenSharerId ?? null
+        setScreenSharerId(id)
+        setParticipants((prev) =>
+          prev.map((p) => ({ ...p, sharingScreen: p.userId === id })),
+        )
+        if (id === localUserIdRef.current) {
+          // Local UI flag is set after getDisplayMedia succeeds in toggleScreen
+          screenShareWaiter.current?.resolve()
+          screenShareWaiter.current = null
+        }
+        break
+      }
+      case 'SCREEN_SHARE_STOPPED': {
+        setScreenSharerId(null)
+        setSharingScreen(false)
+        setParticipants((prev) => prev.map((p) => ({ ...p, sharingScreen: false })))
+        setScreenStream(null)
+        break
+      }
+      case 'ERROR': {
+        const msg = message.message ?? 'Erro desconhecido.'
+        setError(msg)
+        if (screenShareWaiter.current) {
+          screenShareWaiter.current.reject(new Error(msg))
+          screenShareWaiter.current = null
+        }
+        if (msg.includes('compartilhando')) {
+          await webrtc?.stopScreenShare(false)
+          setSharingScreen(false)
+          setScreenStream(null)
+        }
+        if (phaseRef.current === 'connecting') {
+          await cleanup()
+          setPhase('join')
+        }
+        break
+      }
+      default:
+        break
+    }
+  }
+
+  function handleJoin(name: string, token: string) {
+    setError(null)
+    setPhase('connecting')
+
+    const client = new SignalingClient({
+      onOpen: () => {
+        client.send({ type: 'JOIN', name, token })
+      },
+      onMessage: (msg) => {
+        void handleSignalRef.current(msg)
+      },
+      onClose: () => {
+        void (async () => {
+          if (phaseRef.current === 'join') return
+          await cleanup()
+          setPhase('join')
+          setError('Conexão perdida.')
+        })()
+      },
+      onError: (msg) => setError(msg),
+    })
+
+    const manager = new WebRtcManager({
+      signaling: client,
+      onRemoteStream: (userId, stream) => {
+        setRemoteStreams((prev) => {
+          const next = new Map(prev)
+          const existing = next.get(userId)
+          if (existing) {
+            stream.getTracks().forEach((track) => {
+              if (!existing.getTracks().some((t) => t.id === track.id)) {
+                existing.addTrack(track)
+              }
+            })
+            next.set(userId, existing)
+          } else {
+            next.set(userId, stream)
+          }
+          return next
+        })
+
+        if (stream.getVideoTracks().length > 0) {
+          setScreenStream(new MediaStream(stream.getVideoTracks()))
+        }
+      },
+      onRemoteStreamRemoved: (userId) => {
+        setRemoteStreams((prev) => {
+          const next = new Map(prev)
+          next.delete(userId)
+          return next
+        })
+      },
+      onSpeakingChange: updateSpeaking,
+      onScreenShareEnded: () => {
+        setSharingScreen(false)
+        setScreenStream(null)
+      },
+      onError: (msg) => setError(msg),
+    })
+
+    signalingRef.current = client
+    webrtcRef.current = manager
+    client.connect()
+  }
+
+  async function toggleMic() {
+    const next = !micEnabled
+    setMicEnabled(next)
+    await webrtcRef.current?.setMicEnabled(next)
+    const me = localUserIdRef.current
+    if (me) {
+      setParticipants((prev) =>
+        prev.map((p) => (p.userId === me ? { ...p, micEnabled: next } : p)),
+      )
+    }
+  }
+
+  async function toggleScreen() {
+    const manager = webrtcRef.current
+    const signaling = signalingRef.current
+    if (!manager || !signaling) return
+
+    if (sharingScreen) {
+      await manager.stopScreenShare(true)
+      setSharingScreen(false)
+      setScreenStream(null)
+      return
+    }
+
+    if (screenSharerIdRef.current && screenSharerIdRef.current !== localUserIdRef.current) {
+      setError('Outra pessoa já está compartilhando a tela.')
+      return
+    }
+
+    let captured = false
+    try {
+      // getDisplayMedia MUST run in the same user-gesture turn as the click.
+      // Awaiting WebSocket first expires the gesture and browsers block sharing.
+      const stream = await manager.startScreenShare(screenQualityRef.current)
+      captured = true
+
+      await new Promise<void>((resolve, reject) => {
+        screenShareWaiter.current = { resolve, reject }
+        signaling.send({ type: 'SCREEN_SHARE_START' })
+        window.setTimeout(() => {
+          if (screenShareWaiter.current) {
+            screenShareWaiter.current.reject(new Error('Tempo esgotado ao iniciar compartilhamento.'))
+            screenShareWaiter.current = null
+          }
+        }, 8_000)
+      })
+
+      setScreenStream(stream)
+      setSharingScreen(true)
+      setError(null)
+    } catch (e) {
+      if (captured) {
+        await manager.stopScreenShare(false)
+        signaling.send({ type: 'SCREEN_SHARE_STOP' })
+      }
+      setSharingScreen(false)
+      setScreenStream(null)
+      if (e instanceof DOMException && e.name === 'NotAllowedError') {
+        setError('Compartilhamento de tela cancelado ou bloqueado pelo navegador.')
+      } else if (e instanceof Error) {
+        setError(e.message)
+      } else {
+        setError('Não foi possível compartilhar a tela.')
+      }
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      void cleanup()
+    }
+  }, [cleanup])
+
+  const sharer = participants.find((p) => p.userId === screenSharerId)
+  const displayScreenStream = sharingScreen
+    ? screenStream
+    : screenSharerId && screenSharerId !== localUserId
+      ? screenStream
+      : null
+
+  if (phase === 'join' || phase === 'connecting') {
+    return (
+      <JoinForm
+        onJoin={handleJoin}
+        error={error}
+        connecting={phase === 'connecting'}
+      />
+    )
+  }
+
+  return (
+    <div className="app-shell" data-testid="room-view">
+      <aside className="server-rail" aria-hidden>
+        <div className="server-pill active">
+          <img src="/logo-mark.png" alt="" className="server-logo" />
+        </div>
+      </aside>
+
+      <div className="app-main">
+        <header className="room-header">
+          <div className="channel-title">
+            <img src="/logo-mark.png" alt="" className="header-mark" />
+            <div>
+              <p className="brand-name">Discórdia</p>
+              <h1>
+                <span className="hash" aria-hidden>
+                  🔊
+                </span>{' '}
+                sala-geral
+              </h1>
+            </div>
+          </div>
+          <span className="capacity" data-testid="capacity">
+            {participantCount}/{maxUsers}
+          </span>
+        </header>
+
+        {error && (
+          <p className="error-banner room-error" role="alert">
+            {error}
+            <button type="button" className="linkish" onClick={() => setError(null)}>
+              Fechar
+            </button>
+          </p>
+        )}
+
+        <div className="room-body">
+          <ScreenStage
+            stream={displayScreenStream}
+            sharerName={sharer?.name ?? (sharingScreen ? 'Você' : null)}
+            isLocal={sharingScreen}
+          />
+
+          <main className="room-main">
+            <ParticipantList
+              participants={participants}
+              localUserId={localUserId}
+              speakingIds={speakingIds}
+            />
+          </main>
+        </div>
+
+        <Controls
+          micEnabled={micEnabled}
+          sharingScreen={sharingScreen}
+          screenQuality={screenQuality}
+          onScreenQualityChange={setScreenQuality}
+          onToggleMic={() => void toggleMic()}
+          onToggleScreen={() => void toggleScreen()}
+          onLeave={() => void leaveRoom()}
+        />
+      </div>
+
+      <div className="hidden-audio">
+        {[...remoteStreams.entries()].map(([userId, stream]) =>
+          stream.getAudioTracks().length > 0 ? (
+            <RemoteAudio key={userId} stream={stream} />
+          ) : null,
+        )}
+      </div>
+    </div>
+  )
+}
