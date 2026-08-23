@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Controls } from './components/Controls'
 import { JoinForm } from './components/JoinForm'
 import { ParticipantList } from './components/ParticipantList'
 import { RemoteAudio } from './components/RemoteAudio'
 import { ScreenStage } from './components/ScreenStage'
-import { SignalingClient, fetchIceConfig } from './signaling'
+import { VoiceDock } from './components/VoiceDock'
+import { SignalingClient, fetchIceConfig, uploadAvatar } from './signaling'
+import { prepareAvatarFile } from './prepareAvatar'
 import { DEFAULT_SCREEN_QUALITY, type ScreenQualityId } from './screenQuality'
 import type { Participant, SignalMessage } from './types'
 import { WebRtcManager } from './webrtc'
@@ -17,20 +18,28 @@ export default function App() {
   const [localUserId, setLocalUserId] = useState<string | null>(null)
   const [participants, setParticipants] = useState<Participant[]>([])
   const [participantCount, setParticipantCount] = useState(0)
-  const [maxUsers, setMaxUsers] = useState(10)
+  const [maxUsers, setMaxUsers] = useState(15)
   const [micEnabled, setMicEnabled] = useState(true)
+  const [deafened, setDeafened] = useState(false)
+  const [noiseSuppression, setNoiseSuppression] = useState(true)
+  const [channelName, setChannelName] = useState('sala-geral')
   const [sharingScreen, setSharingScreen] = useState(false)
   const [screenSharerId, setScreenSharerId] = useState<string | null>(null)
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map())
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null)
   const [speakingIds, setSpeakingIds] = useState<Set<string>>(new Set())
   const [screenQuality, setScreenQuality] = useState<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
+  const [outputVolume, setOutputVolume] = useState(1)
 
   const signalingRef = useRef<SignalingClient | null>(null)
   const webrtcRef = useRef<WebRtcManager | null>(null)
   const localUserIdRef = useRef<string | null>(null)
   const phaseRef = useRef<Phase>('join')
   const screenSharerIdRef = useRef<string | null>(null)
+  const channelNameTimer = useRef<number | null>(null)
+  const micBeforeDeafen = useRef(true)
+  const stageRef = useRef<HTMLElement | null>(null)
+  const localDisplayNameRef = useRef('Você')
   const screenShareWaiter = useRef<{
     resolve: () => void
     reject: (err: Error) => void
@@ -73,6 +82,13 @@ export default function App() {
     setScreenSharerId(null)
     setSpeakingIds(new Set())
     setMicEnabled(true)
+    setDeafened(false)
+    setNoiseSuppression(true)
+    setChannelName('sala-geral')
+    if (channelNameTimer.current) {
+      window.clearTimeout(channelNameTimer.current)
+      channelNameTimer.current = null
+    }
   }, [])
 
   const leaveRoom = useCallback(async () => {
@@ -91,10 +107,23 @@ export default function App() {
         const me = message.userId!
         setLocalUserId(me)
         localUserIdRef.current = me
-        setParticipants(message.participants ?? [])
-        setParticipantCount(message.participantCount ?? 0)
-        setMaxUsers(message.maxUsers ?? 10)
+        const incoming = message.participants ?? []
+        const list =
+          incoming.length > 0
+            ? incoming
+            : [
+                {
+                  userId: me,
+                  name: localDisplayNameRef.current,
+                  micEnabled: true,
+                  sharingScreen: false,
+                },
+              ]
+        setParticipants(list)
+        setParticipantCount(message.participantCount ?? list.length)
+        setMaxUsers(message.maxUsers ?? 15)
         setScreenSharerId(message.screenSharerId ?? null)
+        setChannelName(message.channelName ?? 'sala-geral')
         setPhase('room')
         setError(null)
 
@@ -123,14 +152,14 @@ export default function App() {
           return [...prev, message.participant!]
         })
         setParticipantCount(message.participantCount ?? 0)
-        setMaxUsers(message.maxUsers ?? 10)
+        setMaxUsers(message.maxUsers ?? 15)
         break
       }
       case 'USER_LEFT': {
         if (!message.userId) break
         setParticipants((prev) => prev.filter((p) => p.userId !== message.userId))
         setParticipantCount(message.participantCount ?? 0)
-        setMaxUsers(message.maxUsers ?? 10)
+        setMaxUsers(message.maxUsers ?? 15)
         if (message.screenSharerId !== undefined) {
           setScreenSharerId(message.screenSharerId ?? null)
         }
@@ -156,6 +185,19 @@ export default function App() {
         )
         break
       }
+      case 'CHANNEL_NAME_UPDATED': {
+        if (message.channelName) setChannelName(message.channelName)
+        break
+      }
+      case 'AVATAR_UPDATED': {
+        if (!message.userId || !message.avatarUrl) break
+        setParticipants((prev) =>
+          prev.map((p) =>
+            p.userId === message.userId ? { ...p, avatarUrl: message.avatarUrl } : p,
+          ),
+        )
+        break
+      }
       case 'SCREEN_SHARE_STARTED': {
         const id = message.userId ?? message.screenSharerId ?? null
         setScreenSharerId(id)
@@ -163,7 +205,6 @@ export default function App() {
           prev.map((p) => ({ ...p, sharingScreen: p.userId === id })),
         )
         if (id === localUserIdRef.current) {
-          // Local UI flag is set after getDisplayMedia succeeds in toggleScreen
           screenShareWaiter.current?.resolve()
           screenShareWaiter.current = null
         }
@@ -202,6 +243,7 @@ export default function App() {
   function handleJoin(name: string, token: string) {
     setError(null)
     setPhase('connecting')
+    localDisplayNameRef.current = name.trim() || 'Você'
 
     const client = new SignalingClient({
       onOpen: () => {
@@ -269,6 +311,19 @@ export default function App() {
   }
 
   async function toggleMic() {
+    if (deafened) {
+      setDeafened(false)
+      const restore = micBeforeDeafen.current
+      setMicEnabled(restore)
+      await webrtcRef.current?.setMicEnabled(restore)
+      const me = localUserIdRef.current
+      if (me) {
+        setParticipants((prev) =>
+          prev.map((p) => (p.userId === me ? { ...p, micEnabled: restore } : p)),
+        )
+      }
+      return
+    }
     const next = !micEnabled
     setMicEnabled(next)
     await webrtcRef.current?.setMicEnabled(next)
@@ -277,6 +332,64 @@ export default function App() {
       setParticipants((prev) =>
         prev.map((p) => (p.userId === me ? { ...p, micEnabled: next } : p)),
       )
+    }
+  }
+
+  async function toggleDeafen() {
+    const next = !deafened
+    if (next) {
+      micBeforeDeafen.current = micEnabled
+      setDeafened(true)
+      setMicEnabled(false)
+      await webrtcRef.current?.setMicEnabled(false)
+      const me = localUserIdRef.current
+      if (me) {
+        setParticipants((prev) =>
+          prev.map((p) => (p.userId === me ? { ...p, micEnabled: false } : p)),
+        )
+      }
+    } else {
+      setDeafened(false)
+      const restore = micBeforeDeafen.current
+      setMicEnabled(restore)
+      await webrtcRef.current?.setMicEnabled(restore)
+      const me = localUserIdRef.current
+      if (me) {
+        setParticipants((prev) =>
+          prev.map((p) => (p.userId === me ? { ...p, micEnabled: restore } : p)),
+        )
+      }
+    }
+  }
+
+  async function toggleNoise() {
+    const next = !noiseSuppression
+    setNoiseSuppression(next)
+    await webrtcRef.current?.setNoiseSuppression(next)
+  }
+
+  function handleChannelNameChange(name: string) {
+    setChannelName(name)
+    if (channelNameTimer.current) {
+      window.clearTimeout(channelNameTimer.current)
+    }
+    channelNameTimer.current = window.setTimeout(() => {
+      signalingRef.current?.send({ type: 'SET_CHANNEL_NAME', channelName: name })
+    }, 400)
+  }
+
+  async function handleAvatarPick(_userId: string, file: File) {
+    const me = localUserIdRef.current
+    if (!me) return
+    try {
+      const prepared = await prepareAvatarFile(file)
+      const url = await uploadAvatar(me, prepared)
+      setParticipants((prev) =>
+        prev.map((p) => (p.userId === me ? { ...p, avatarUrl: url } : p)),
+      )
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao enviar avatar.')
     }
   }
 
@@ -299,8 +412,6 @@ export default function App() {
 
     let captured = false
     try {
-      // getDisplayMedia MUST run in the same user-gesture turn as the click.
-      // Awaiting WebSocket first expires the gesture and browsers block sharing.
       const stream = await manager.startScreenShare(screenQualityRef.current)
       captured = true
 
@@ -335,6 +446,20 @@ export default function App() {
     }
   }
 
+  async function requestStageFullscreen() {
+    const stage = stageRef.current
+    if (!stage) return
+    try {
+      if (document.fullscreenElement === stage) {
+        await document.exitFullscreen()
+      } else {
+        await stage.requestFullscreen()
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   useEffect(() => {
     return () => {
       void cleanup()
@@ -347,6 +472,7 @@ export default function App() {
     : screenSharerId && screenSharerId !== localUserId
       ? screenStream
       : null
+  const isLive = Boolean(displayScreenStream)
 
   if (phase === 'join' || phase === 'connecting') {
     return (
@@ -360,31 +486,33 @@ export default function App() {
 
   return (
     <div className="app-shell" data-testid="room-view">
-      <aside className="server-rail" aria-hidden>
-        <div className="server-pill active">
-          <img src="/logo-mark.png" alt="" className="server-logo" />
+      <header className="top-bar">
+        <div className="top-brand">
+          <img src="/logo-mark.png" alt="" className="top-logo" />
+          <span className="top-brand-name">DISCÓRDIA</span>
         </div>
-      </aside>
-
-      <div className="app-main">
-        <header className="room-header">
-          <div className="channel-title">
-            <img src="/logo-mark.png" alt="" className="header-mark" />
-            <div>
-              <p className="brand-name">Discórdia</p>
-              <h1>
-                <span className="hash" aria-hidden>
-                  🔊
-                </span>{' '}
-                sala-geral
-              </h1>
-            </div>
-          </div>
-          <span className="capacity" data-testid="capacity">
-            {participantCount}/{maxUsers}
+        <div className="top-channel">
+          <span className="top-channel-icon" aria-hidden>
+            🔊
           </span>
-        </header>
+          <input
+            className="top-channel-input"
+            data-testid="channel-name-input"
+            value={channelName}
+            maxLength={48}
+            title="Editar nome do canal"
+            aria-label="Nome do canal"
+            onChange={(e) => handleChannelNameChange(e.target.value)}
+          />
+          <span className="top-online-dot" aria-hidden />
+          <span className="top-capacity" data-testid="capacity">
+            {participantCount}/{maxUsers} conectados
+          </span>
+        </div>
+        <div className="top-spacer" />
+      </header>
 
+      <div className="room-layout">
         {error && (
           <p className="error-banner room-error" role="alert">
             {error}
@@ -394,37 +522,55 @@ export default function App() {
           </p>
         )}
 
-        <div className="room-body">
-          <ScreenStage
-            stream={displayScreenStream}
-            sharerName={sharer?.name ?? (sharingScreen ? 'Você' : null)}
-            isLocal={sharingScreen}
-          />
-
-          <main className="room-main">
-            <ParticipantList
-              participants={participants}
-              localUserId={localUserId}
-              speakingIds={speakingIds}
+        <div className="room-layout-main">
+          <div className="stage-column">
+            <ScreenStage
+              stageRef={stageRef}
+              stream={displayScreenStream}
+              sharerName={sharer?.name ?? (sharingScreen ? 'Você' : null)}
+              isLocal={sharingScreen}
+              channelName={channelName}
+              screenQuality={screenQuality}
+              isLive={isLive}
             />
-          </main>
-        </div>
+          </div>
 
-        <Controls
-          micEnabled={micEnabled}
-          sharingScreen={sharingScreen}
-          screenQuality={screenQuality}
-          onScreenQualityChange={setScreenQuality}
-          onToggleMic={() => void toggleMic()}
-          onToggleScreen={() => void toggleScreen()}
-          onLeave={() => void leaveRoom()}
-        />
+          <ParticipantList
+            participants={participants}
+            localUserId={localUserId}
+            speakingIds={speakingIds}
+            onAvatarPick={(userId, file) => void handleAvatarPick(userId, file)}
+          />
+        </div>
       </div>
+
+      <VoiceDock
+        channelName={channelName}
+        micEnabled={micEnabled}
+        deafened={deafened}
+        noiseSuppression={noiseSuppression}
+        sharingScreen={sharingScreen}
+        screenQuality={screenQuality}
+        outputVolume={outputVolume}
+        onToggleMic={() => void toggleMic()}
+        onToggleDeafen={() => void toggleDeafen()}
+        onToggleNoise={() => void toggleNoise()}
+        onToggleScreen={() => void toggleScreen()}
+        onScreenQualityChange={setScreenQuality}
+        onOutputVolumeChange={setOutputVolume}
+        onFullscreen={() => void requestStageFullscreen()}
+        onLeave={() => void leaveRoom()}
+      />
 
       <div className="hidden-audio">
         {[...remoteStreams.entries()].map(([userId, stream]) =>
           stream.getAudioTracks().length > 0 ? (
-            <RemoteAudio key={userId} stream={stream} />
+            <RemoteAudio
+              key={userId}
+              stream={stream}
+              muted={deafened}
+              volume={outputVolume}
+            />
           ) : null,
         )}
       </div>

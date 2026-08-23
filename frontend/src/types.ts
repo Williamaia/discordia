@@ -3,6 +3,7 @@ export interface Participant {
   name: string
   micEnabled: boolean
   sharingScreen: boolean
+  avatarUrl?: string | null
   speaking?: boolean
 }
 
@@ -30,6 +31,9 @@ export type SignalType =
   | 'SCREEN_SHARE_STOP'
   | 'SCREEN_SHARE_STARTED'
   | 'SCREEN_SHARE_STOPPED'
+  | 'SET_CHANNEL_NAME'
+  | 'CHANNEL_NAME_UPDATED'
+  | 'AVATAR_UPDATED'
   | 'PING'
   | 'PONG'
   | 'ERROR'
@@ -48,6 +52,8 @@ export interface SignalMessage {
   participantCount?: number
   maxUsers?: number
   screenSharerId?: string | null
+  channelName?: string
+  avatarUrl?: string | null
   participants?: Participant[]
   participant?: Participant
 }

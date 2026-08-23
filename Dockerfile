@@ -16,7 +16,7 @@ RUN mvn -q -DskipTests package
 
 FROM eclipse-temurin:21-jre-alpine
 RUN apk add --no-cache nginx \
-  && mkdir -p /run/nginx /usr/share/nginx/html /app
+  && mkdir -p /run/nginx /usr/share/nginx/html /app /app/uploads/avatars
 
 COPY --from=frontend-build /frontend/dist /usr/share/nginx/html
 COPY --from=backend-build /backend/target/*.jar /app/app.jar
@@ -26,5 +26,6 @@ RUN chmod +x /app/start.sh \
   && rm -f /etc/nginx/http.d/default.conf.bak 2>/dev/null || true
 
 ENV SERVER_PORT=8080
+ENV UPLOADS_DIR=/app/uploads
 EXPOSE 80
 CMD ["/app/start.sh"]

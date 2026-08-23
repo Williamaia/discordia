@@ -12,6 +12,7 @@ public class RoomUser {
     private final WebSocketSession session;
     private boolean micEnabled = true;
     private boolean sharingScreen = false;
+    private String avatarUrl;
     private Instant lastHeartbeat;
 
     public RoomUser(String userId, String displayName, String tokenId, WebSocketSession session) {
@@ -52,6 +53,14 @@ public class RoomUser {
 
     public void setSharingScreen(boolean sharingScreen) {
         this.sharingScreen = sharingScreen;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 
     public Instant getLastHeartbeat() {

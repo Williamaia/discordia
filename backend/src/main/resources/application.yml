@@ -4,11 +4,17 @@ server:
 spring:
   application:
     name: mini-voice
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 2MB
 
 mini-voice:
   room:
-    max-users: ${ROOM_MAX_USERS:10}
+    max-users: ${ROOM_MAX_USERS:15}
   tokens: ${ROOM_TOKENS:dev-token-abc123}
+  uploads-dir: ${UPLOADS_DIR:uploads}
+  channel-name: ${CHANNEL_NAME:sala-geral}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost}
   ice:

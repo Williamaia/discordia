@@ -1,16 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { IconCompress, IconExpand } from './Icons'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import type { ScreenQualityId } from '../screenQuality'
+import { getScreenQuality } from '../screenQuality'
+import { IconExpand, IconVoice } from './Icons'
 
 interface ScreenStageProps {
   stream: MediaStream | null
   sharerName: string | null
   isLocal: boolean
+  channelName: string
+  screenQuality: ScreenQualityId
+  isLive: boolean
+  stageRef?: RefObject<HTMLElement | null>
 }
 
-export function ScreenStage({ stream, sharerName, isLocal }: ScreenStageProps) {
-  const stageRef = useRef<HTMLElement>(null)
+export function ScreenStage({
+  stream,
+  sharerName,
+  isLocal,
+  channelName,
+  screenQuality,
+  isLive,
+  stageRef: externalRef,
+}: ScreenStageProps) {
+  const internalRef = useRef<HTMLElement>(null)
+  const stageRef = externalRef ?? internalRef
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const quality = getScreenQuality(screenQuality)
 
   useEffect(() => {
     const el = videoRef.current
@@ -24,7 +40,7 @@ export function ScreenStage({ stream, sharerName, isLocal }: ScreenStageProps) {
     }
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
-  }, [])
+  }, [stageRef])
 
   const toggleFullscreen = useCallback(async () => {
     const stage = stageRef.current
@@ -36,42 +52,58 @@ export function ScreenStage({ stream, sharerName, isLocal }: ScreenStageProps) {
         await stage.requestFullscreen()
       }
     } catch {
-      // Browser may block fullscreen without gesture / support
+      // Browser may block fullscreen
     }
-  }, [])
+  }, [stageRef])
 
-  if (!stream || !sharerName) {
-    return null
-  }
+  const hasStream = Boolean(stream && sharerName)
 
   return (
-    <section ref={stageRef} className="screen-stage" data-testid="screen-stage">
-      <header className="screen-stage-header">
-        <span className="live-dot" aria-hidden />
-        <span className="screen-stage-title">
-          {sharerName}
-          {isLocal ? ' (você)' : ''} está transmitindo
-        </span>
-        <button
-          type="button"
-          className="screen-fs-btn"
-          onClick={() => void toggleFullscreen()}
-          data-testid="fullscreen-button"
-          title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
-        >
-          {isFullscreen ? <IconCompress /> : <IconExpand />}
-          <span>{isFullscreen ? 'Sair' : 'Tela cheia'}</span>
-        </button>
+    <section ref={stageRef} className="stage-card" data-testid="screen-stage">
+      <header className="stage-toolbar">
+        <div className="stage-title-block">
+          <span className="stage-voice-icon" aria-hidden>
+            <IconVoice size={18} />
+          </span>
+          <div>
+            <h2 className="stage-title">{channelName}</h2>
+            <p className="stage-subtitle">Canal de voz</p>
+          </div>
+        </div>
+        <div className="stage-badges">
+          <span className="quality-badge">
+            {quality.label} {quality.frameRate}FPS
+          </span>
+          {isLive && <span className="live-badge">AO VIVO</span>}
+        </div>
       </header>
-      <div className="screen-video-wrap">
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted={isLocal}
-          className="screen-video"
-          onDoubleClick={() => void toggleFullscreen()}
-        />
+
+      <div className={`stage-viewport${hasStream ? ' has-stream' : ''}`}>
+        {hasStream ? (
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted={isLocal}
+            className="screen-video"
+            onDoubleClick={() => void toggleFullscreen()}
+          />
+        ) : (
+          <div className="stage-empty">
+            <img src="/logo-mark.png" alt="" className="stage-empty-logo" />
+          </div>
+        )}
+        {hasStream && (
+          <button
+            type="button"
+            className="stage-fs-float"
+            onClick={() => void toggleFullscreen()}
+            data-testid="fullscreen-button"
+            title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'}
+          >
+            <IconExpand size={16} />
+          </button>
+        )}
       </div>
     </section>
   )

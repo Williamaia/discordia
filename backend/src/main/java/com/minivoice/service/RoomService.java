@@ -29,13 +29,24 @@ public class RoomService {
     private final Map<String, RoomUser> usersById = new ConcurrentHashMap<>();
     private final Map<String, String> userIdBySessionId = new ConcurrentHashMap<>();
     private volatile String screenSharerId;
+    private volatile String channelName;
 
     public RoomService(MiniVoiceProperties properties) {
         this.properties = properties;
+        this.channelName = sanitizeChannelName(properties.getChannelName());
     }
 
     public int getMaxUsers() {
         return properties.getRoom().getMaxUsers();
+    }
+
+    public String getChannelName() {
+        return channelName;
+    }
+
+    public synchronized String setChannelName(String name) {
+        this.channelName = sanitizeChannelName(name);
+        return this.channelName;
     }
 
     public int getParticipantCount() {
@@ -121,8 +132,16 @@ public class RoomService {
                 user.getUserId(),
                 user.getDisplayName(),
                 user.isMicEnabled(),
-                user.isSharingScreen()
+                user.isSharingScreen(),
+                user.getAvatarUrl()
         );
+    }
+
+    public void setAvatarUrl(String userId, String avatarUrl) {
+        RoomUser user = usersById.get(userId);
+        if (user != null) {
+            user.setAvatarUrl(avatarUrl);
+        }
     }
 
     public synchronized ScreenShareResult startScreenShare(String userId) {
@@ -174,6 +193,20 @@ public class RoomService {
         }
         if (trimmed.length() > 32) {
             return trimmed.substring(0, 32);
+        }
+        return trimmed;
+    }
+
+    private static String sanitizeChannelName(String name) {
+        if (name == null) {
+            return "sala-geral";
+        }
+        String trimmed = name.trim().replaceAll("\\s+", " ");
+        if (trimmed.isEmpty()) {
+            return "sala-geral";
+        }
+        if (trimmed.length() > 48) {
+            return trimmed.substring(0, 48);
         }
         return trimmed;
     }

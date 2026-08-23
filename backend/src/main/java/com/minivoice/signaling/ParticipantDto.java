@@ -6,15 +6,23 @@ public class ParticipantDto {
     private String name;
     private boolean micEnabled;
     private boolean sharingScreen;
+    private String avatarUrl;
 
     public ParticipantDto() {
     }
 
-    public ParticipantDto(String userId, String name, boolean micEnabled, boolean sharingScreen) {
+    public ParticipantDto(
+            String userId,
+            String name,
+            boolean micEnabled,
+            boolean sharingScreen,
+            String avatarUrl
+    ) {
         this.userId = userId;
         this.name = name;
         this.micEnabled = micEnabled;
         this.sharingScreen = sharingScreen;
+        this.avatarUrl = avatarUrl;
     }
 
     public String getUserId() {
@@ -47,5 +55,13 @@ public class ParticipantDto {
 
     public void setSharingScreen(boolean sharingScreen) {
         this.sharingScreen = sharingScreen;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 }

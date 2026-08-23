@@ -21,6 +21,8 @@ public class SignalMessage {
     private Integer participantCount;
     private Integer maxUsers;
     private String screenSharerId;
+    private String channelName;
+    private String avatarUrl;
     private List<ParticipantDto> participants;
     private ParticipantDto participant;
 
@@ -126,6 +128,22 @@ public class SignalMessage {
 
     public void setScreenSharerId(String screenSharerId) {
         this.screenSharerId = screenSharerId;
+    }
+
+    public String getChannelName() {
+        return channelName;
+    }
+
+    public void setChannelName(String channelName) {
+        this.channelName = channelName;
+    }
+
+    public String getAvatarUrl() {
+        return avatarUrl;
+    }
+
+    public void setAvatarUrl(String avatarUrl) {
+        this.avatarUrl = avatarUrl;
     }
 
     public List<ParticipantDto> getParticipants() {

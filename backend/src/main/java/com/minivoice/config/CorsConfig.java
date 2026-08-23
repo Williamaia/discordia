@@ -19,9 +19,16 @@ public class CorsConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
+        String[] origins = properties.getCors().originList().toArray(String[]::new);
         registry.addMapping("/api/**")
-                .allowedOrigins(properties.getCors().originList().toArray(String[]::new))
+                .allowedOrigins(origins)
+                .allowedMethods("GET", "POST", "OPTIONS")
+                .allowedHeaders("*")
+                .allowCredentials(false);
+        registry.addMapping("/avatars/**")
+                .allowedOrigins(origins)
                 .allowedMethods("GET", "OPTIONS")
+                .allowedHeaders("*")
                 .allowCredentials(false);
     }
 
@@ -31,10 +38,12 @@ public class CorsConfig implements WebMvcConfigurer {
         properties.getCors().originList().forEach(config::addAllowedOrigin);
         config.addAllowedHeader("*");
         config.addAllowedMethod("GET");
+        config.addAllowedMethod("POST");
         config.addAllowedMethod("OPTIONS");
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
+        source.registerCorsConfiguration("/avatars/**", config);
         return new CorsFilter(source);
     }
 }

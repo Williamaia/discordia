@@ -10,6 +10,8 @@ public class MiniVoiceProperties {
 
     private final Room room = new Room();
     private String tokens = "";
+    private String uploadsDir = "uploads";
+    private String channelName = "sala-geral";
     private final Cors cors = new Cors();
     private final Ice ice = new Ice();
     private final Websocket websocket = new Websocket();
@@ -24,6 +26,22 @@ public class MiniVoiceProperties {
 
     public void setTokens(String tokens) {
         this.tokens = tokens;
+    }
+
+    public String getUploadsDir() {
+        return uploadsDir;
+    }
+
+    public void setUploadsDir(String uploadsDir) {
+        this.uploadsDir = uploadsDir;
+    }
+
+    public String getChannelName() {
+        return channelName;
+    }
+
+    public void setChannelName(String channelName) {
+        this.channelName = channelName;
     }
 
     public Cors getCors() {
@@ -49,7 +67,7 @@ public class MiniVoiceProperties {
     }
 
     public static class Room {
-        private int maxUsers = 10;
+        private int maxUsers = 15;
 
         public int getMaxUsers() {
             return maxUsers;

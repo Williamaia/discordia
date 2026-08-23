@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { JoinForm } from './components/JoinForm'
 import { ParticipantList } from './components/ParticipantList'
-import { Controls } from './components/Controls'
+import { VoiceDock } from './components/VoiceDock'
 import type { Participant } from './types'
 
 describe('JoinForm', () => {
@@ -52,13 +52,30 @@ describe('ParticipantList', () => {
       />,
     )
     expect(screen.getByText(/William/)).toBeInTheDocument()
-    expect(screen.getByText(/\(você\)/)).toBeInTheDocument()
     expect(screen.getByText(/Maria/)).toBeInTheDocument()
     expect(screen.getByTestId('participant-1').className).toContain('speaking')
   })
 })
 
-describe('Controls', () => {
+describe('VoiceDock', () => {
+  const baseProps = {
+    channelName: 'sala-geral',
+    micEnabled: true,
+    deafened: false,
+    noiseSuppression: true,
+    sharingScreen: false,
+    screenQuality: '1080p' as const,
+    outputVolume: 1,
+    onToggleMic: () => {},
+    onToggleDeafen: () => {},
+    onToggleNoise: () => {},
+    onToggleScreen: () => {},
+    onScreenQualityChange: () => {},
+    onOutputVolumeChange: () => {},
+    onFullscreen: () => {},
+    onLeave: () => {},
+  }
+
   it('exposes mic, screen and leave actions', async () => {
     const user = userEvent.setup()
     const onToggleMic = vi.fn()
@@ -67,10 +84,8 @@ describe('Controls', () => {
     const onScreenQualityChange = vi.fn()
 
     render(
-      <Controls
-        micEnabled
-        sharingScreen={false}
-        screenQuality="1080p"
+      <VoiceDock
+        {...baseProps}
         onScreenQualityChange={onScreenQualityChange}
         onToggleMic={onToggleMic}
         onToggleScreen={onToggleScreen}
@@ -92,19 +107,8 @@ describe('Controls', () => {
   })
 
   it('disables quality select while sharing', () => {
-    render(
-      <Controls
-        micEnabled
-        sharingScreen
-        screenQuality="720p"
-        onScreenQualityChange={() => {}}
-        onToggleMic={() => {}}
-        onToggleScreen={() => {}}
-        onLeave={() => {}}
-      />,
-    )
+    render(<VoiceDock {...baseProps} sharingScreen />)
     expect(screen.getByTestId('quality-select')).toBeDisabled()
-    expect(screen.getByTestId('screen-button')).toHaveTextContent('Parar tela')
-    expect(screen.getByTestId('leave-button')).toHaveTextContent('Desconectar')
+    expect(screen.getByTestId('screen-button')).toBeInTheDocument()
   })
 })

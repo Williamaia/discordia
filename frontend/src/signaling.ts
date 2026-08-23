@@ -22,6 +22,23 @@ export async function fetchIceConfig(): Promise<RTCIceServer[]> {
   return data.iceServers ?? []
 }
 
+export async function uploadAvatar(userId: string, file: File): Promise<string> {
+  const body = new FormData()
+  body.append('file', file)
+  const res = await fetch(`${apiBase()}/api/avatars?userId=${encodeURIComponent(userId)}`, {
+    method: 'POST',
+    body,
+  })
+  const data = (await res.json().catch(() => ({}))) as { avatarUrl?: string; message?: string }
+  if (!res.ok) {
+    throw new Error(data.message ?? 'Falha ao enviar avatar.')
+  }
+  if (!data.avatarUrl) {
+    throw new Error('Resposta inválida do servidor.')
+  }
+  return data.avatarUrl
+}
+
 export type SignalHandler = (message: SignalMessage) => void
 
 export class SignalingClient {

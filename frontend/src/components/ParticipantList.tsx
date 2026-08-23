@@ -1,10 +1,11 @@
 import type { Participant } from '../types'
-import { IconMicOff, IconScreen, IconVoice } from './Icons'
+import { IconMicOff } from './Icons'
 
 interface ParticipantListProps {
   participants: Participant[]
   localUserId: string | null
   speakingIds: Set<string>
+  onAvatarPick?: (userId: string, file: File) => void
 }
 
 function avatarColor(name: string): string {
@@ -16,54 +17,84 @@ function avatarColor(name: string): string {
   return palette[Math.abs(hash) % palette.length]
 }
 
-export function ParticipantList({ participants, localUserId, speakingIds }: ParticipantListProps) {
+function pickFile(onPick: (file: File) => void) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'image/jpeg,image/png,image/webp,image/gif'
+  input.onchange = () => {
+    const file = input.files?.[0]
+    if (file) onPick(file)
+  }
+  input.click()
+}
+
+function statusLabel(p: Participant, isLocal: boolean): string {
+  if (p.sharingScreen) return 'Compartilhando tela'
+  if (!p.micEnabled) return 'Silenciado'
+  if (isLocal) return 'Você'
+  return 'Online'
+}
+
+export function ParticipantList({
+  participants,
+  localUserId,
+  speakingIds,
+  onAvatarPick,
+}: ParticipantListProps) {
   return (
-    <section className="voice-panel">
-      <header className="voice-panel-header">
-        <span className="voice-icon">
-          <IconVoice />
-        </span>
-        <h2>Sala de voz</h2>
-        <span className="voice-count">{participants.length}</span>
+    <aside className="participants-sidebar">
+      <header className="participants-header">
+        <h2>Participantes ({participants.length})</h2>
       </header>
 
-      <ul className="participant-grid" data-testid="participant-list">
+      <ul className="participant-list" data-testid="participant-list">
         {participants.map((p) => {
           const isLocal = p.userId === localUserId
           const speaking = speakingIds.has(p.userId) && p.micEnabled
+          const editable = isLocal && !!onAvatarPick
           return (
             <li
               key={p.userId}
-              className={`voice-tile${speaking ? ' speaking' : ''}${!p.micEnabled ? ' muted' : ''}`}
+              className={`participant-row${speaking ? ' speaking' : ''}${!p.micEnabled ? ' muted' : ''}`}
               data-testid={`participant-${p.userId}`}
             >
-              <div
-                className="voice-avatar"
-                style={{ background: avatarColor(p.name) }}
-                aria-hidden
+              <button
+                type="button"
+                className={`row-avatar${editable ? ' editable' : ''}`}
+                style={p.avatarUrl ? undefined : { background: avatarColor(p.name) }}
+                aria-label={editable ? 'Trocar avatar' : undefined}
+                disabled={!editable}
+                onClick={() => {
+                  if (!editable || !onAvatarPick) return
+                  pickFile((file) => onAvatarPick(p.userId, file))
+                }}
               >
-                {p.name.slice(0, 1).toUpperCase()}
-                {!p.micEnabled && (
-                  <span className="mic-badge muted-badge" title="Microfone desativado">
-                    <IconMicOff size={11} />
-                  </span>
+                {p.avatarUrl ? (
+                  <img src={p.avatarUrl} alt="" className="row-avatar-img" />
+                ) : (
+                  p.name.slice(0, 1).toUpperCase()
                 )}
-                {p.sharingScreen && (
-                  <span className="mic-badge share-badge" title="Compartilhando tela">
-                    <IconScreen size={11} />
-                  </span>
-                )}
+                <span className="row-online-dot" aria-hidden />
+              </button>
+
+              <div className="row-meta">
+                <div className="row-name-line">
+                  <span className="participant-name">{p.name}</span>
+                  {isLocal && <span className="row-you" title="Você">★</span>}
+                  {p.sharingScreen && <span className="live-chip">AO VIVO</span>}
+                </div>
+                <span className="row-status">{statusLabel(p, isLocal)}</span>
               </div>
-              <div className="voice-meta">
-                <span className="participant-name">
-                  {p.name}
-                  {isLocal ? ' (você)' : ''}
+
+              {!p.micEnabled && (
+                <span className="row-mute" title="Microfone desativado">
+                  <IconMicOff size={16} />
                 </span>
-              </div>
+              )}
             </li>
           )
         })}
       </ul>
-    </section>
+    </aside>
   )
 }

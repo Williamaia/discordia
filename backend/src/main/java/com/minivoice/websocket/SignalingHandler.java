@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.minivoice.config.MiniVoiceProperties;
 import com.minivoice.model.AccessToken;
 import com.minivoice.model.RoomUser;
+import com.minivoice.service.AvatarService;
 import com.minivoice.service.RoomService;
 import com.minivoice.service.TokenService;
 import com.minivoice.signaling.SignalMessage;
@@ -31,6 +32,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     private final ObjectMapper objectMapper;
     private final RoomService roomService;
     private final TokenService tokenService;
+    private final AvatarService avatarService;
     private final MiniVoiceProperties properties;
     private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
 
@@ -38,11 +40,13 @@ public class SignalingHandler extends TextWebSocketHandler {
             ObjectMapper objectMapper,
             RoomService roomService,
             TokenService tokenService,
+            AvatarService avatarService,
             MiniVoiceProperties properties
     ) {
         this.objectMapper = objectMapper;
         this.roomService = roomService;
         this.tokenService = tokenService;
+        this.avatarService = avatarService;
         this.properties = properties;
     }
 
@@ -99,6 +103,7 @@ public class SignalingHandler extends TextWebSocketHandler {
                 case "MIC_STATE" -> handleMicState(session, incoming);
                 case "SCREEN_SHARE_START" -> handleScreenShareStart(session);
                 case "SCREEN_SHARE_STOP" -> handleScreenShareStop(session);
+                case "SET_CHANNEL_NAME" -> handleSetChannelName(session, incoming);
                 case "PING" -> handlePing(session);
                 default -> {
                     log.warn("Unknown signaling type={} sessionId={}", incoming.getType(), session.getId());
@@ -144,6 +149,7 @@ public class SignalingHandler extends TextWebSocketHandler {
         joined.setParticipantCount(roomService.getParticipantCount());
         joined.setMaxUsers(roomService.getMaxUsers());
         joined.setScreenSharerId(roomService.getScreenSharerId());
+        joined.setChannelName(roomService.getChannelName());
         send(session, joined);
 
         SignalMessage broadcast = SignalMessage.ofType("USER_JOINED");
@@ -157,6 +163,11 @@ public class SignalingHandler extends TextWebSocketHandler {
         Optional<RoomUser> left = roomService.leaveBySession(session);
         left.ifPresent(user -> {
             tokenService.findById(user.getTokenId()).ifPresent(AccessToken::release);
+            try {
+                avatarService.deleteUserFiles(user.getUserId());
+            } catch (IOException e) {
+                log.warn("Failed to delete avatar for userId={}: {}", user.getUserId(), e.getMessage());
+            }
 
             SignalMessage broadcast = SignalMessage.ofType("USER_LEFT");
             broadcast.setUserId(user.getUserId());
@@ -165,6 +176,26 @@ public class SignalingHandler extends TextWebSocketHandler {
             broadcast.setScreenSharerId(roomService.getScreenSharerId());
             broadcastToAll(broadcast);
         });
+    }
+
+    public void broadcastAvatarUpdated(String userId, String avatarUrl) {
+        SignalMessage broadcast = SignalMessage.ofType("AVATAR_UPDATED");
+        broadcast.setUserId(userId);
+        broadcast.setAvatarUrl(avatarUrl);
+        broadcastToAll(broadcast);
+    }
+
+    private void handleSetChannelName(WebSocketSession session, SignalMessage incoming) {
+        Optional<RoomUser> user = roomService.findBySession(session);
+        if (user.isEmpty()) {
+            send(session, SignalMessage.error("Entre na sala antes de renomear o canal."));
+            return;
+        }
+        String name = roomService.setChannelName(incoming.getChannelName());
+        SignalMessage broadcast = SignalMessage.ofType("CHANNEL_NAME_UPDATED");
+        broadcast.setChannelName(name);
+        broadcast.setUserId(user.get().getUserId());
+        broadcastToAll(broadcast);
     }
 
     /**

@@ -77,6 +77,30 @@ export class WebRtcManager {
     this.signaling.send({ type: 'MIC_STATE', micEnabled: enabled })
   }
 
+  async setNoiseSuppression(enabled: boolean): Promise<void> {
+    const track = this.localStream?.getAudioTracks()[0]
+    if (!track) return
+    try {
+      await track.applyConstraints({
+        echoCancellation: true,
+        noiseSuppression: enabled,
+        autoGainControl: true,
+        // @ts-expect-error voiceIsolation optional
+        voiceIsolation: enabled,
+      })
+    } catch {
+      try {
+        await track.applyConstraints({
+          echoCancellation: true,
+          noiseSuppression: enabled,
+          autoGainControl: true,
+        })
+      } catch {
+        // Best-effort
+      }
+    }
+  }
+
   /** Polite peer = lexicographically greater userId (avoids glare). */
   private isPolite(remoteUserId: string): boolean {
     if (!this.localUserId) return false
