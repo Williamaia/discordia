@@ -425,6 +425,7 @@ export default function App() {
       await manager.stopScreenShare(true)
       setSharingScreen(false)
       setScreenStream(null)
+      setScreenSharerId(null)
       return
     }
 
