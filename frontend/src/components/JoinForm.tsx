@@ -1,4 +1,9 @@
 import { useState, type FormEvent } from 'react'
+import {
+  clearCredentials,
+  loadCredentials,
+  saveCredentials,
+} from '../credentials'
 
 interface JoinFormProps {
   onJoin: (name: string, token: string) => void
@@ -6,14 +11,26 @@ interface JoinFormProps {
   connecting: boolean
 }
 
+const saved = loadCredentials()
+
 export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
-  const [name, setName] = useState('')
-  const [token, setToken] = useState('')
+  const [name, setName] = useState(saved?.name ?? '')
+  const [token, setToken] = useState(saved?.token ?? '')
+  const [remember, setRemember] = useState(saved?.remember ?? true)
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!name.trim() || !token.trim() || connecting) return
-    onJoin(name.trim(), token.trim())
+    const trimmedName = name.trim()
+    const trimmedToken = token.trim()
+    if (!trimmedName || !trimmedToken || connecting) return
+
+    if (remember) {
+      saveCredentials(trimmedName, trimmedToken)
+    } else {
+      clearCredentials()
+    }
+
+    onJoin(trimmedName, trimmedToken)
   }
 
   return (
@@ -53,6 +70,16 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
             placeholder="Cole o token aqui"
             required
           />
+        </label>
+
+        <label className="remember-row">
+          <input
+            type="checkbox"
+            data-testid="remember-checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          <span>Lembrar nome e token neste navegador</span>
         </label>
 
         {error && (
