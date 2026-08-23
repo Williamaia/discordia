@@ -25,12 +25,15 @@ interface VoiceDockProps {
   sharingScreen: boolean
   screenQuality: ScreenQualityId
   outputVolume: number
+  shareVolume: number
+  hasShareAudio: boolean
   onToggleMic: () => void
   onToggleDeafen: () => void
   onToggleNoise: () => void
   onToggleScreen: () => void
   onScreenQualityChange: (quality: ScreenQualityId) => void
   onOutputVolumeChange: (volume: number) => void
+  onShareVolumeChange: (volume: number) => void
   onFullscreen: () => void
   onLeave: () => void
 }
@@ -43,12 +46,15 @@ export function VoiceDock({
   sharingScreen,
   screenQuality,
   outputVolume,
+  shareVolume,
+  hasShareAudio,
   onToggleMic,
   onToggleDeafen,
   onToggleNoise,
   onToggleScreen,
   onScreenQualityChange,
   onOutputVolumeChange,
+  onShareVolumeChange,
   onFullscreen,
   onLeave,
 }: VoiceDockProps) {
@@ -142,16 +148,34 @@ export function VoiceDock({
       </div>
 
       <div className="dock-cluster dock-volume">
-        <IconDeaf size={16} />
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={Math.round(outputVolume * 100)}
-          onChange={(e) => onOutputVolumeChange(Number(e.target.value) / 100)}
-          aria-label="Volume de saída"
-          data-testid="volume-slider"
-        />
+        <label className="dock-volume-group" title="Volume da voz">
+          <span>Voz</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(outputVolume * 100)}
+            onChange={(e) => onOutputVolumeChange(Number(e.target.value) / 100)}
+            aria-label="Volume da voz"
+            data-testid="volume-slider"
+          />
+        </label>
+        <label
+          className={`dock-volume-group${hasShareAudio ? '' : ' is-dim'}`}
+          title={hasShareAudio ? 'Volume do compartilhamento' : 'Sem áudio de tela no momento'}
+        >
+          <span>Tela</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(shareVolume * 100)}
+            disabled={!hasShareAudio}
+            onChange={(e) => onShareVolumeChange(Number(e.target.value) / 100)}
+            aria-label="Volume do compartilhamento"
+            data-testid="share-volume-slider"
+          />
+        </label>
       </div>
     </div>
   )
