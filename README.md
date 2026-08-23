@@ -78,6 +78,24 @@ cd backend && mvn test
 cd frontend && npm test
 ```
 
+## EasyPanel (mesmo VPS do n8n)
+
+Na tela **+ Serviço**, escolha **Compose** (não Aplicativo).
+
+1. Fonte: repositório GitHub `Williamaia/discordia` (autorize acesso ao repo privado)
+2. Arquivo: `docker-compose.easypanel.yml`
+3. Variáveis de ambiente do compose:
+   ```env
+   ROOM_TOKENS=furadashoppe+fe416d26-f89a-4faa-ad7b-4faec1365fe2
+   ROOM_MAX_USERS=10
+   CORS_ALLOWED_ORIGINS=https://SEU_DOMINIO
+   STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+   ```
+4. Domínio público no serviço **`proxy`** (porta **80**) — ex.: `discordia.seudominio.com` + SSL
+5. Deploy / Rebuild
+
+O serviço `proxy` encaminha `/` → frontend e `/api` + `/ws` → backend.
+
 ## Produção na Hostinger (VPS + Docker)
 
 > Precisa de **VPS com Docker** (template Ubuntu + Docker). Hospedagem compartilhada não serve.
