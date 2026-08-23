@@ -1,9 +1,10 @@
-# Same as docker-compose.yml (EasyPanel-safe).
+# EasyPanel: prefer "Aplicativo" with root Dockerfile.
+# If you keep Compose, use this single-service file.
 
 services:
-  backend:
+  discordia:
     build:
-      context: ./backend
+      context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
@@ -15,22 +16,5 @@ services:
       TURN_URLS: ${TURN_URLS:-}
       TURN_USERNAME: ${TURN_USERNAME:-}
       TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
-      WS_HEARTBEAT_INTERVAL_MS: ${WS_HEARTBEAT_INTERVAL_MS:-15000}
-      WS_HEARTBEAT_TIMEOUT_MS: ${WS_HEARTBEAT_TIMEOUT_MS:-45000}
-
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-    restart: unless-stopped
-
-  discordia:
-    image: nginx:1.27-alpine
-    restart: unless-stopped
-    depends_on:
-      - frontend
-      - backend
-    volumes:
-      - ./nginx/nginx.easypanel.conf:/etc/nginx/conf.d/default.conf:ro
     expose:
       - "80"

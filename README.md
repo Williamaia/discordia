@@ -78,21 +78,22 @@ cd frontend && npm test
 
 ## EasyPanel (mesmo VPS do n8n)
 
-Na tela **+ Serviço**, escolha **Compose** (não Aplicativo).
+O jeito mais estável no EasyPanel é **Aplicativo** (1 container), não Compose.
 
-1. Fonte: repositório GitHub `Williamaia/discordia` (autorize acesso ao repo privado)
-2. Arquivo: `docker-compose.easypanel.yml`
-3. Variáveis de ambiente do compose:
+1. Apague o serviço Compose antigo da Discórdia (Destroy / Remover)
+2. **+ Serviço** → **Aplicativo**
+3. Fonte GitHub: `Williamaia/discordia`, ramo **`main`**
+4. Dockerfile: `Dockerfile` (na raiz), porta **`80`**
+5. Domínio: use o `*.easypanel.host` gerado (ou o seu domínio)
+6. Ambiente:
    ```env
    ROOM_TOKENS=furadashoppe+fe416d26-f89a-4faa-ad7b-4faec1365fe2
    ROOM_MAX_USERS=10
-   CORS_ALLOWED_ORIGINS=https://SEU_DOMINIO
-   STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+   CORS_ALLOWED_ORIGINS=https://SEU_DOMINIO_EASYPANEL
    ```
-4. Domínio público no serviço **`discordia`** (porta **80**) — o EasyPanel já cria `*.easypanel.host`
-5. Deploy / Rebuild
+7. Implantar
 
-O serviço `discordia` (nginx) encaminha `/` → frontend e `/api` + `/ws` → backend.
+Abra o domínio HTTPS e entre com o token.
 
 ## Produção na Hostinger (VPS + Docker)
 
