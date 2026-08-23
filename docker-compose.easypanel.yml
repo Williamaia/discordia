@@ -1,5 +1,4 @@
-# Alias of docker-compose.yml for EasyPanel docs. Prefer docker-compose.yml in the panel.
-# Same stack: backend + frontend + proxy (no host port binding).
+# Same as docker-compose.yml (EasyPanel-safe).
 
 services:
   backend:
@@ -25,7 +24,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
 
-  proxy:
+  discordia:
     image: nginx:1.27-alpine
     restart: unless-stopped
     depends_on:

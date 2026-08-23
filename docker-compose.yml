@@ -1,6 +1,5 @@
-# Default compose for EasyPanel (no host port 80 — Traefik owns it).
-# Local PC: use docker-compose.local.yml instead.
-#   docker compose -f docker-compose.local.yml up -d --build
+# EasyPanel Compose — service name MUST match the panel service name
+# so the default domain http://discordia_discordia:80 reaches nginx.
 
 services:
   backend:
@@ -26,7 +25,8 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
 
-  proxy:
+  # Named "discordia" so EasyPanel domain → http://discordia_discordia:80 works
+  discordia:
     image: nginx:1.27-alpine
     restart: unless-stopped
     depends_on:
@@ -34,6 +34,5 @@ services:
       - backend
     volumes:
       - ./nginx/nginx.easypanel.conf:/etc/nginx/conf.d/default.conf:ro
-    # EasyPanel must route the public domain to this service on port 80
     expose:
       - "80"
