@@ -48,19 +48,20 @@ export function logWebrtc(message: string, detail?: unknown): void {
 
 /**
  * Constraints tuned for game/app window capture (not whole-desktop workaround).
- * Chromium still cannot use Windows Graphics Capture from a normal web page;
- * this is the best browser-level preference for window/borderless surfaces.
+ * Do NOT force width/height — Chromium crop-and-scales to the ideal size and that
+ * looks like zoom (especially with Windows DPI). Capture native pixels; quality is
+ * enforced later via RTCRtpSender scaleResolutionDownBy / maxBitrate.
  */
 export function gameDisplayMediaConstraints(
   preset: ScreenQualityPreset,
   controller?: CaptureController | null,
 ): GameDisplayMediaOptions {
-  const video: MediaTrackConstraints & { displaySurface?: string } = {
-    width: { ideal: preset.width },
-    height: { ideal: preset.height },
+  const video: MediaTrackConstraints & { displaySurface?: string; resizeMode?: string } = {
     frameRate: { ideal: preset.frameRate },
     // Hint: prefer a specific window/application over a monitor.
     displaySurface: 'window',
+    // Keep full window contents; never crop to a target resolution.
+    resizeMode: 'none',
   }
 
   const options: GameDisplayMediaOptions = {
@@ -75,7 +76,7 @@ export function gameDisplayMediaConstraints(
     preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',
-    // Keep the picker focused on applications/windows (games), not full screens.
+    // Keep the picker focused on applications/windows (game), not full screens.
     monitorTypeSurfaces: 'exclude',
     systemAudio: 'include',
   }
@@ -94,17 +95,29 @@ export function gameDisplayMediaConstraintsFallback(
 ): GameDisplayMediaOptions {
   const options: GameDisplayMediaOptions = {
     video: {
-      width: { ideal: preset.width },
-      height: { ideal: preset.height },
       frameRate: { ideal: preset.frameRate },
       displaySurface: 'window',
-    },
+      resizeMode: 'none',
+    } as MediaTrackConstraints,
     audio: false,
   }
   if (controller) {
     options.controller = controller
   }
   return options
+}
+
+/** How much the encoder should downscale native capture to the quality preset. */
+export function scaleResolutionDownBy(
+  track: MediaStreamTrack,
+  preset: ScreenQualityPreset,
+): number {
+  const { width, height } = track.getSettings()
+  if (!width || !height) return 1
+  const byW = width / preset.width
+  const byH = height / preset.height
+  // Only downscale when capture is larger than the chosen quality.
+  return Math.max(1, Math.max(byW, byH))
 }
 
 export function createCaptureController(): CaptureController | null {
@@ -166,7 +179,8 @@ export function startCaptureWatchdog(
   video.muted = true
   video.playsInline = true
   video.setAttribute('playsinline', 'true')
-  video.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px'
+  video.style.cssText =
+    'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px'
   video.srcObject = stream
   document.body.appendChild(video)
 
@@ -198,8 +212,7 @@ export function startCaptureWatchdog(
     }
   }
 
-  const useRvfc =
-    typeof video.requestVideoFrameCallback === 'function'
+  const useRvfc = typeof video.requestVideoFrameCallback === 'function'
 
   const loopRvfc = () => {
     if (stopped) return
