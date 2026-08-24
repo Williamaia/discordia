@@ -6,9 +6,22 @@ export interface SavedCredentials {
   remember: boolean
 }
 
+/**
+ * Reach for storage through `window`: Node exposes an experimental global
+ * `localStorage` that is undefined unless started with a storage file, which
+ * shadows the real one. Access can also throw where storage is blocked.
+ */
+function storage(): Storage | null {
+  try {
+    return window.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
 export function loadCredentials(): SavedCredentials | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = storage()?.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<SavedCredentials>
     if (!parsed.name || !parsed.token) return null
@@ -23,12 +36,20 @@ export function loadCredentials(): SavedCredentials | null {
 }
 
 export function saveCredentials(name: string, token: string): void {
-  localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify({ name, token, remember: true } satisfies SavedCredentials),
-  )
+  try {
+    storage()?.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ name, token, remember: true } satisfies SavedCredentials),
+    )
+  } catch {
+    // Remembering credentials is a convenience; never block joining the room.
+  }
 }
 
 export function clearCredentials(): void {
-  localStorage.removeItem(STORAGE_KEY)
+  try {
+    storage()?.removeItem(STORAGE_KEY)
+  } catch {
+    // ignore
+  }
 }
