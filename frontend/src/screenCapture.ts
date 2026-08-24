@@ -1,0 +1,258 @@
+import type { ScreenQualityPreset } from './screenQuality'
+
+/** Chromium DisplayMediaStreamOptions extensions (not yet in all TS libs). */
+export type GameDisplayMediaOptions = DisplayMediaStreamOptions & {
+  preferCurrentTab?: boolean
+  selfBrowserSurface?: 'include' | 'exclude'
+  surfaceSwitching?: 'include' | 'exclude'
+  /** Prefer apps/windows over full-monitor capture in the picker. */
+  monitorTypeSurfaces?: 'include' | 'exclude'
+  systemAudio?: 'include' | 'exclude'
+  controller?: CaptureController
+}
+
+declare global {
+  interface CaptureController {
+    setFocusBehavior?(behavior: 'focus-captured-surface' | 'no-focus-change'): void
+  }
+  // eslint-disable-next-line no-var
+  var CaptureController: {
+    prototype: CaptureController
+    new (): CaptureController
+  }
+}
+
+export function logCapture(message: string, detail?: unknown): void {
+  if (detail !== undefined) {
+    console.info(`[CAPTURE] ${message}`, detail)
+  } else {
+    console.info(`[CAPTURE] ${message}`)
+  }
+}
+
+export function logCaptureError(message: string, detail?: unknown): void {
+  if (detail !== undefined) {
+    console.error(`[CAPTURE_ERROR] ${message}`, detail)
+  } else {
+    console.error(`[CAPTURE_ERROR] ${message}`)
+  }
+}
+
+export function logWebrtc(message: string, detail?: unknown): void {
+  if (detail !== undefined) {
+    console.info(`[WEBRTC] ${message}`, detail)
+  } else {
+    console.info(`[WEBRTC] ${message}`)
+  }
+}
+
+/**
+ * Constraints tuned for game/app window capture (not whole-desktop workaround).
+ * Chromium still cannot use Windows Graphics Capture from a normal web page;
+ * this is the best browser-level preference for window/borderless surfaces.
+ */
+export function gameDisplayMediaConstraints(
+  preset: ScreenQualityPreset,
+  controller?: CaptureController | null,
+): GameDisplayMediaOptions {
+  const video: MediaTrackConstraints & { displaySurface?: string } = {
+    width: { ideal: preset.width },
+    height: { ideal: preset.height },
+    frameRate: { ideal: preset.frameRate },
+    // Hint: prefer a specific window/application over a monitor.
+    displaySurface: 'window',
+  }
+
+  const options: GameDisplayMediaOptions = {
+    video,
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+      // @ts-expect-error suppressLocalAudioPlayback is Chromium-specific
+      suppressLocalAudioPlayback: true,
+    },
+    preferCurrentTab: false,
+    selfBrowserSurface: 'exclude',
+    surfaceSwitching: 'include',
+    // Keep the picker focused on applications/windows (games), not full screens.
+    monitorTypeSurfaces: 'exclude',
+    systemAudio: 'include',
+  }
+
+  if (controller) {
+    options.controller = controller
+  }
+
+  return options
+}
+
+/** Fallback when the browser rejects monitorTypeSurfaces / audio extras. */
+export function gameDisplayMediaConstraintsFallback(
+  preset: ScreenQualityPreset,
+  controller?: CaptureController | null,
+): GameDisplayMediaOptions {
+  const options: GameDisplayMediaOptions = {
+    video: {
+      width: { ideal: preset.width },
+      height: { ideal: preset.height },
+      frameRate: { ideal: preset.frameRate },
+      displaySurface: 'window',
+    },
+    audio: false,
+  }
+  if (controller) {
+    options.controller = controller
+  }
+  return options
+}
+
+export function createCaptureController(): CaptureController | null {
+  try {
+    if (typeof CaptureController === 'undefined') return null
+    const controller = new CaptureController()
+    // Keep focus on the game when the user picks a window.
+    controller.setFocusBehavior?.('no-focus-change')
+    return controller
+  } catch {
+    return null
+  }
+}
+
+export function describeCaptureTrack(track: MediaStreamTrack): Record<string, unknown> {
+  const settings = track.getSettings() as MediaTrackSettings & {
+    displaySurface?: string
+    cursor?: string
+  }
+  return {
+    trackId: track.id,
+    label: track.label || '(sem nome)',
+    readyState: track.readyState,
+    muted: track.muted,
+    enabled: track.enabled,
+    displaySurface: settings.displaySurface ?? 'unknown',
+    width: settings.width,
+    height: settings.height,
+    frameRate: settings.frameRate,
+    deviceId: settings.deviceId,
+    cursor: settings.cursor,
+  }
+}
+
+export type CaptureWatchdogCallbacks = {
+  onFrame?: (info: { width: number; height: number; framesInWindow: number }) => void
+  onFreeze: (idleMs: number) => void
+  onError: (message: string, detail?: unknown) => void
+}
+
+/**
+ * Monitors whether the capture track is still producing frames.
+ * Detects freezes common when a game switches into exclusive fullscreen.
+ */
+export function startCaptureWatchdog(
+  stream: MediaStream,
+  callbacks: CaptureWatchdogCallbacks,
+  options?: { freezeMs?: number; logEveryMs?: number },
+): () => void {
+  const freezeMs = options?.freezeMs ?? 2_500
+  const logEveryMs = options?.logEveryMs ?? 5_000
+  const videoTrack = stream.getVideoTracks()[0]
+  if (!videoTrack) {
+    callbacks.onError('Watchdog sem faixa de vídeo')
+    return () => {}
+  }
+
+  const video = document.createElement('video')
+  video.muted = true
+  video.playsInline = true
+  video.setAttribute('playsinline', 'true')
+  video.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px'
+  video.srcObject = stream
+  document.body.appendChild(video)
+
+  let stopped = false
+  let lastFrameAt = performance.now()
+  let framesInWindow = 0
+  let lastLogAt = performance.now()
+  let freezeNotified = false
+  let rafHandle: number | null = null
+  let pollId: number | null = null
+  let rvfcHandle: number | null = null
+
+  const markFrame = () => {
+    if (stopped) return
+    lastFrameAt = performance.now()
+    framesInWindow += 1
+    freezeNotified = false
+
+    const now = lastFrameAt
+    if (now - lastLogAt >= logEveryMs) {
+      const settings = videoTrack.getSettings()
+      callbacks.onFrame?.({
+        width: settings.width ?? video.videoWidth,
+        height: settings.height ?? video.videoHeight,
+        framesInWindow,
+      })
+      framesInWindow = 0
+      lastLogAt = now
+    }
+  }
+
+  const useRvfc =
+    typeof video.requestVideoFrameCallback === 'function'
+
+  const loopRvfc = () => {
+    if (stopped) return
+    rvfcHandle = video.requestVideoFrameCallback(() => {
+      markFrame()
+      loopRvfc()
+    })
+  }
+
+  const loopRaf = () => {
+    if (stopped) return
+    // Fallback: timeupdate / currentTime change is unreliable; poll videoWidth + muted.
+    if (!videoTrack.muted && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      markFrame()
+    }
+    rafHandle = window.requestAnimationFrame(loopRaf)
+  }
+
+  void video.play().catch((e) => {
+    callbacks.onError('Falha ao iniciar vídeo do watchdog', e)
+  })
+
+  if (useRvfc) {
+    loopRvfc()
+  } else {
+    loopRaf()
+  }
+
+  pollId = window.setInterval(() => {
+    if (stopped) return
+    if (videoTrack.readyState === 'ended') {
+      callbacks.onError('Faixa de captura encerrada')
+      return
+    }
+    const idle = performance.now() - lastFrameAt
+    if (idle >= freezeMs && !freezeNotified) {
+      freezeNotified = true
+      callbacks.onFreeze(idle)
+    }
+  }, 500)
+
+  return () => {
+    stopped = true
+    if (pollId != null) window.clearInterval(pollId)
+    if (rafHandle != null) window.cancelAnimationFrame(rafHandle)
+    if (rvfcHandle != null && typeof video.cancelVideoFrameCallback === 'function') {
+      try {
+        video.cancelVideoFrameCallback(rvfcHandle)
+      } catch {
+        // ignore
+      }
+    }
+    video.srcObject = null
+    video.remove()
+  }
+}

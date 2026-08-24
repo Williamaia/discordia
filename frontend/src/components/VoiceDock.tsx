@@ -79,7 +79,12 @@ export function VoiceDock({
           type="button"
           className={`dock-round${sharingScreen ? ' is-on' : ''}`}
           onClick={onToggleScreen}
-          title={sharingScreen ? 'Parar compartilhamento' : 'Compartilhar tela'}
+          title={
+            sharingScreen
+              ? 'Parar compartilhamento'
+              : 'Compartilhar jogo/aplicativo (escolha a janela no seletor)'
+          }
+          aria-label={sharingScreen ? 'Parar compartilhamento' : 'Compartilhar jogo'}
           data-testid="screen-button"
         >
           {sharingScreen ? <IconScreenOff size={20} /> : <IconScreen size={20} />}

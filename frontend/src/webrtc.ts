@@ -1,17 +1,31 @@
 import type { SignalMessage } from './types'
 import type { SignalingClient } from './signaling'
 import { getProcessedMicrophoneStream } from './audioConstraints'
+import { getScreenQuality, type ScreenQualityId, type ScreenQualityPreset } from './screenQuality'
 import {
-  displayMediaConstraints,
-  getScreenQuality,
-  type ScreenQualityId,
-} from './screenQuality'
+  createCaptureController,
+  describeCaptureTrack,
+  gameDisplayMediaConstraints,
+  gameDisplayMediaConstraintsFallback,
+  logCapture,
+  logCaptureError,
+  logWebrtc,
+  startCaptureWatchdog,
+} from './screenCapture'
 
 type PeerMap = Map<string, RTCPeerConnection>
+
+export type CaptureInterruptedInfo = {
+  reason: 'track_ended' | 'freeze' | 'device_lost'
+  message: string
+}
 
 /**
  * Full-mesh WebRTC: each local peer connects to every remote participant.
  * Audio uses getUserMedia; screen uses getDisplayMedia and replaces/adds a video track.
+ *
+ * Capture is browser getDisplayMedia (window-preferring). True Windows Graphics Capture
+ * (WGC/D3D11) is not available inside a normal web page without Electron/native helper.
  */
 export class WebRtcManager {
   private peers: PeerMap = new Map()
@@ -25,6 +39,8 @@ export class WebRtcManager {
   private onRemoteStreamRemoved: (userId: string) => void
   private onSpeakingChange: (userId: string, speaking: boolean) => void
   private onScreenShareEnded: () => void
+  private onCaptureInterrupted: (info: CaptureInterruptedInfo) => void
+  private onCaptureResumed: () => void
   private onError: (message: string) => void
   private audioContexts = new Map<string, { ctx: AudioContext; analyser: AnalyserNode; raf: number }>()
   private makingOffer = new Set<string>()
@@ -32,6 +48,10 @@ export class WebRtcManager {
   /** Outbound screen-share senders kept across stop/start so replaceTrack works without refresh. */
   private screenVideoSenders = new Map<string, RTCRtpSender>()
   private screenAudioSenders = new Map<string, RTCRtpSender[]>()
+  private stopWatchdog: (() => void) | null = null
+  private captureInterrupted = false
+  private activeQualityId: ScreenQualityId = '1080p'
+  private recovering = false
 
   constructor(options: {
     signaling: SignalingClient
@@ -39,6 +59,8 @@ export class WebRtcManager {
     onRemoteStreamRemoved: (userId: string) => void
     onSpeakingChange: (userId: string, speaking: boolean) => void
     onScreenShareEnded: () => void
+    onCaptureInterrupted?: (info: CaptureInterruptedInfo) => void
+    onCaptureResumed?: () => void
     onError: (message: string) => void
   }) {
     this.signaling = options.signaling
@@ -46,6 +68,8 @@ export class WebRtcManager {
     this.onRemoteStreamRemoved = options.onRemoteStreamRemoved
     this.onSpeakingChange = options.onSpeakingChange
     this.onScreenShareEnded = options.onScreenShareEnded
+    this.onCaptureInterrupted = options.onCaptureInterrupted ?? (() => {})
+    this.onCaptureResumed = options.onCaptureResumed ?? (() => {})
     this.onError = options.onError
   }
 
@@ -278,34 +302,96 @@ export class WebRtcManager {
     }
   }
 
+  getScreenStream(): MediaStream | null {
+    return this.screenStream
+  }
+
+  isCaptureInterrupted(): boolean {
+    return this.captureInterrupted
+  }
+
   async startScreenShare(qualityId: ScreenQualityId = '1080p'): Promise<MediaStream> {
+    this.activeQualityId = qualityId
     const preset = getScreenQuality(qualityId)
-    let stream: MediaStream
+    const stream = await this.acquireDisplayMedia(preset)
+    return this.bindScreenStream(stream, preset, { isRecovery: false })
+  }
+
+  /**
+   * Re-open the app/window picker and replace tracks without ending the room share session.
+   * Used when exclusive fullscreen (or similar) kills the previous capture source.
+   */
+  async recoverScreenShare(qualityId?: ScreenQualityId): Promise<MediaStream> {
+    if (this.recovering) {
+      throw new Error('Recuperação de captura já em andamento.')
+    }
+    this.recovering = true
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia(displayMediaConstraints(preset))
+      const q = qualityId ?? this.activeQualityId
+      this.activeQualityId = q
+      const preset = getScreenQuality(q)
+      logCapture('recriando captura (recuperação)', { quality: q })
+      const stream = await this.acquireDisplayMedia(preset)
+      return await this.bindScreenStream(stream, preset, { isRecovery: true })
+    } finally {
+      this.recovering = false
+    }
+  }
+
+  private async acquireDisplayMedia(preset: ScreenQualityPreset): Promise<MediaStream> {
+    const controller = createCaptureController()
+    logCapture('captura iniciada — abrindo seletor de aplicativo/janela', {
+      mode: 'getDisplayMedia+window-prefer',
+      quality: `${preset.width}x${preset.height}@${preset.frameRate}`,
+      hasCaptureController: Boolean(controller),
+    })
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia(
+        gameDisplayMediaConstraints(preset, controller),
+      )
+      return stream
     } catch (e) {
-      // User cancelled the picker
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
+        logCaptureError('usuário cancelou ou navegador bloqueou o seletor', e)
         throw e
       }
-      // Some environments reject audio constraints — retry video-only.
-      console.warn('Screen share audio unavailable, using video only.', e)
-      stream = await navigator.mediaDevices.getDisplayMedia({
-        video: displayMediaConstraints(preset).video,
-        audio: false,
-      })
+      logCaptureError('constraints avançadas rejeitadas — tentando fallback janela/vídeo', e)
+      try {
+        return await navigator.mediaDevices.getDisplayMedia(
+          gameDisplayMediaConstraintsFallback(preset, controller),
+        )
+      } catch (e2) {
+        if (e2 instanceof DOMException && e2.name === 'NotAllowedError') {
+          throw e2
+        }
+        logCaptureError('falha ao obter DisplayMedia', e2)
+        throw e2
+      }
     }
-    this.screenStream = stream
+  }
+
+  private async bindScreenStream(
+    stream: MediaStream,
+    preset: ScreenQualityPreset,
+    opts: { isRecovery: boolean },
+  ): Promise<MediaStream> {
+    const previous = this.screenStream
+    this.stopCaptureWatchdog()
 
     const videoTrack = stream.getVideoTracks()[0]
     if (!videoTrack) {
       stream.getTracks().forEach((t) => t.stop())
-      this.screenStream = null
       throw new Error('Nenhuma faixa de vídeo no compartilhamento.')
     }
+
     videoTrack.contentHint = 'detail'
-    videoTrack.onended = () => {
-      void this.stopScreenShare(true)
+    const desc = describeCaptureTrack(videoTrack)
+    logCapture('aplicação selecionada', desc)
+    if (desc.displaySurface === 'monitor') {
+      logCapture(
+        'aviso: superfície é monitor inteiro — para jogos, prefira a janela/aplicativo no seletor',
+      )
     }
 
     try {
@@ -318,6 +404,50 @@ export class WebRtcManager {
       // Constraints are best-effort
     }
 
+    videoTrack.onended = () => {
+      logCaptureError('faixa de vídeo encerrada (comum em fullscreen exclusivo DirectX)')
+      this.handleCaptureInterrupted('track_ended', 'A captura do jogo/janela foi encerrada.')
+    }
+    videoTrack.onmute = () => {
+      logCapture('track muted (possível perda temporária de frames)')
+    }
+    videoTrack.onunmute = () => {
+      logCapture('track unmuted — frames podem ter retomado')
+    }
+
+    this.screenStream = stream
+    this.captureInterrupted = false
+
+    await this.pushScreenTracksToPeers(stream, videoTrack, preset)
+
+    if (previous && previous !== stream) {
+      for (const track of previous.getTracks()) {
+        track.onended = null
+        track.onmute = null
+        track.onunmute = null
+        try {
+          track.stop()
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    this.startCaptureWatchdogFor(stream)
+    logWebrtc(opts.isRecovery ? 'track substituída (recuperação)' : 'track criada', {
+      videoTrackId: videoTrack.id,
+      audioTracks: stream.getAudioTracks().length,
+      peers: this.peers.size,
+    })
+
+    return stream
+  }
+
+  private async pushScreenTracksToPeers(
+    stream: MediaStream,
+    videoTrack: MediaStreamTrack,
+    preset: ScreenQualityPreset,
+  ): Promise<void> {
     const peersNeedingOffer: string[] = []
 
     for (const [remoteUserId, pc] of this.peers) {
@@ -332,11 +462,13 @@ export class WebRtcManager {
       if (videoSender) {
         await videoSender.replaceTrack(videoTrack)
         await this.applyVideoEncoding(videoSender, preset.maxBitrate, preset.frameRate)
+        logWebrtc('replaceTrack vídeo', { peer: remoteUserId })
       } else {
         videoSender = pc.addTrack(videoTrack, stream)
         this.screenVideoSenders.set(remoteUserId, videoSender)
         await this.applyVideoEncoding(videoSender, preset.maxBitrate, preset.frameRate)
         needsOffer = true
+        logWebrtc('addTrack vídeo', { peer: remoteUserId })
       }
 
       const audioSenders = (this.screenAudioSenders.get(remoteUserId) ?? []).filter((s) =>
@@ -366,15 +498,71 @@ export class WebRtcManager {
       }
     }
 
-    // Only renegotiate when a new m-line was added; replaceTrack alone is enough on restart.
     for (const remoteUserId of peersNeedingOffer) {
       const pc = this.peers.get(remoteUserId)
       if (pc) {
+        logWebrtc('renegociação (nova m-line de tela)', { peer: remoteUserId })
         await this.createAndSendOffer(remoteUserId, pc)
       }
     }
+  }
 
-    return stream
+  private startCaptureWatchdogFor(stream: MediaStream): void {
+    this.stopCaptureWatchdog()
+    this.stopWatchdog = startCaptureWatchdog(
+      stream,
+      {
+        onFrame: ({ width, height, framesInWindow }) => {
+          if (this.captureInterrupted) {
+            this.captureInterrupted = false
+            logCapture('frames retomados após interrupção')
+            this.onCaptureResumed()
+          }
+          logCapture('frames recebidos', {
+            resolution: `${width}x${height}`,
+            framesInWindow,
+            approxFps: Math.round(framesInWindow / 5),
+          })
+        },
+        onFreeze: (idleMs) => {
+          logCaptureError('perda de frame / captura congelada', { idleMs: Math.round(idleMs) })
+          this.handleCaptureInterrupted(
+            'freeze',
+            'A captura parou de enviar frames (fullscreen/resolução/monitor?).',
+          )
+        },
+        onError: (message, detail) => {
+          logCaptureError(message, detail)
+        },
+      },
+      { freezeMs: 3_500, logEveryMs: 5_000 },
+    )
+  }
+
+  private stopCaptureWatchdog(): void {
+    if (this.stopWatchdog) {
+      this.stopWatchdog()
+      this.stopWatchdog = null
+    }
+  }
+
+  private handleCaptureInterrupted(
+    reason: CaptureInterruptedInfo['reason'],
+    message: string,
+  ): void {
+    if (this.recovering) return
+    if (this.captureInterrupted && reason === 'freeze') return
+
+    this.captureInterrupted = true
+    logCaptureError('fonte de captura inválida — aguardando recriação', { reason })
+
+    if (reason === 'track_ended' || reason === 'device_lost') {
+      // Source is gone; keep WebRTC share slot but stop watching the dead track.
+      this.stopCaptureWatchdog()
+    }
+    // freeze: keep watchdog so spontaneous resume (borderless/restore) clears the banner.
+
+    this.onCaptureInterrupted({ reason, message })
   }
 
   private async applyVideoEncoding(
@@ -397,6 +585,9 @@ export class WebRtcManager {
 
   /** Notify peers/server that local screen share tracks were removed. */
   async stopScreenShare(notifyServer = true): Promise<void> {
+    this.stopCaptureWatchdog()
+    this.captureInterrupted = false
+    this.recovering = false
     const screenTracks = this.screenStream?.getTracks() ?? []
 
     // Detach from peer connections first, then stop media tracks.
@@ -405,8 +596,9 @@ export class WebRtcManager {
       if (videoSender && pc.getSenders().includes(videoSender)) {
         try {
           await videoSender.replaceTrack(null)
+          logWebrtc('track vídeo limpa', { peer: remoteUserId })
         } catch (e) {
-          console.warn('Failed to clear screen video sender', e)
+          logCaptureError('falha ao limpar sender de vídeo', e)
         }
       }
 
@@ -416,16 +608,19 @@ export class WebRtcManager {
         try {
           await sender.replaceTrack(null)
         } catch (e) {
-          console.warn('Failed to clear screen audio sender', e)
+          logCaptureError('falha ao limpar sender de áudio de tela', e)
         }
       }
     }
 
     for (const track of screenTracks) {
       track.onended = null
+      track.onmute = null
+      track.onunmute = null
       track.stop()
     }
     this.screenStream = null
+    logWebrtc('track encerrada (compartilhamento parado)')
 
     if (notifyServer) {
       this.signaling.send({ type: 'SCREEN_SHARE_STOP' })

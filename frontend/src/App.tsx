@@ -24,6 +24,7 @@ export default function App() {
   const [noiseSuppression, setNoiseSuppression] = useState(true)
   const [channelName, setChannelName] = useState('sala-geral')
   const [sharingScreen, setSharingScreen] = useState(false)
+  const [captureNeedsReselect, setCaptureNeedsReselect] = useState(false)
   const [screenSharerId, setScreenSharerId] = useState<string | null>(null)
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map())
   const [screenStream, setScreenStream] = useState<MediaStream | null>(null)
@@ -214,6 +215,7 @@ export default function App() {
       case 'SCREEN_SHARE_STOPPED': {
         setScreenSharerId(null)
         setSharingScreen(false)
+        setCaptureNeedsReselect(false)
         setParticipants((prev) => prev.map((p) => ({ ...p, sharingScreen: false })))
         setScreenStream(null)
         break
@@ -279,6 +281,8 @@ export default function App() {
           setScreenStream(screen)
           const primary = videoTracks[0]
           primary.onended = () => {
+            // Keep stage while a sharer is still active — they may recover after fullscreen.
+            if (screenSharerIdRef.current) return
             setScreenStream((current) => {
               if (!current) return null
               const stillLive = current
@@ -323,6 +327,17 @@ export default function App() {
       onScreenShareEnded: () => {
         setSharingScreen(false)
         setScreenStream(null)
+        setCaptureNeedsReselect(false)
+      },
+      onCaptureInterrupted: (info) => {
+        setCaptureNeedsReselect(true)
+        setError(
+          `${info.message} Se o jogo entrou em fullscreen exclusivo, selecione a janela novamente.`,
+        )
+      },
+      onCaptureResumed: () => {
+        setCaptureNeedsReselect(false)
+        setError(null)
       },
       onError: (msg) => setError(msg),
     })
@@ -416,6 +431,25 @@ export default function App() {
     }
   }
 
+  async function recoverCapture() {
+    const manager = webrtcRef.current
+    if (!manager || !sharingScreen) return
+    try {
+      const stream = await manager.recoverScreenShare(screenQualityRef.current)
+      setScreenStream(stream)
+      setCaptureNeedsReselect(false)
+      setError(null)
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotAllowedError') {
+        setError('Seleção cancelada. Clique em “Selecionar jogo novamente” para retomar.')
+      } else if (e instanceof Error) {
+        setError(e.message)
+      } else {
+        setError('Não foi possível retomar a captura.')
+      }
+    }
+  }
+
   async function toggleScreen() {
     const manager = webrtcRef.current
     const signaling = signalingRef.current
@@ -426,6 +460,7 @@ export default function App() {
       setSharingScreen(false)
       setScreenStream(null)
       setScreenSharerId(null)
+      setCaptureNeedsReselect(false)
       return
     }
 
@@ -452,6 +487,7 @@ export default function App() {
 
       setScreenStream(stream)
       setSharingScreen(true)
+      setCaptureNeedsReselect(false)
       setError(null)
     } catch (e) {
       if (captured) {
@@ -460,12 +496,13 @@ export default function App() {
       }
       setSharingScreen(false)
       setScreenStream(null)
+      setCaptureNeedsReselect(false)
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        setError('Compartilhamento de tela cancelado ou bloqueado pelo navegador.')
+        setError('Compartilhamento cancelado ou bloqueado pelo navegador.')
       } else if (e instanceof Error) {
         setError(e.message)
       } else {
-        setError('Não foi possível compartilhar a tela.')
+        setError('Não foi possível compartilhar o jogo/aplicativo.')
       }
     }
   }
@@ -538,6 +575,16 @@ export default function App() {
       </header>
 
       <div className="room-layout">
+        {captureNeedsReselect && sharingScreen && (
+          <p className="capture-banner room-error" role="status" data-testid="capture-reselect">
+            Captura interrompida (fullscreen exclusivo, mudança de resolução ou janela fechada).
+            Selecione o mesmo jogo/janela de novo — a transmissão na sala continua.
+            <button type="button" className="btn capture-reselect-btn" onClick={() => void recoverCapture()}>
+              Selecionar jogo novamente
+            </button>
+          </p>
+        )}
+
         {error && (
           <p className="error-banner room-error" role="alert">
             {error}
