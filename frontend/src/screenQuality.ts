@@ -31,7 +31,6 @@ export function displayMediaConstraints(preset: ScreenQualityPreset): DisplayMed
       width: { ideal: preset.width },
       height: { ideal: preset.height },
       frameRate: { ideal: preset.frameRate },
-      // @ts-expect-error displaySurface is a DisplayMedia constraint hint
       displaySurface: 'window',
     },
     // Optional tab/system audio (Chrome shows a checkbox). Receiver has a separate volume slider.
