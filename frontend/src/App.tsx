@@ -242,6 +242,10 @@ export default function App() {
         if (id === localUserIdRef.current) {
           screenShareWaiter.current?.resolve()
           screenShareWaiter.current = null
+        } else if (id) {
+          // A restarted share reuses the existing track, so nothing new arrives
+          // over the connection and the stage has to be filled from what we hold.
+          webrtc?.redeliverRemoteScreen(id)
         }
         break
       }

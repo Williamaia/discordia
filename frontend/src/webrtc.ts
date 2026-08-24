@@ -51,6 +51,8 @@ export class WebRtcManager {
   /** Outbound screen-share senders kept across stop/start so replaceTrack works without refresh. */
   private screenVideoSenders = new Map<string, RTCRtpSender>()
   private screenAudioSenders = new Map<string, RTCRtpSender[]>()
+  /** Inbound screen streams per peer, so a restarted share can be shown again. */
+  private remoteScreenStreams = new Map<string, MediaStream>()
   private stopWatchdog: (() => void) | null = null
   private captureInterrupted = false
   private activeQualityId: ScreenQualityId = '1080p'
@@ -319,6 +321,10 @@ export class WebRtcManager {
       }
 
       const deliver = () => this.onRemoteStream(remoteUserId, stream!)
+
+      if (track.kind === 'video') {
+        this.remoteScreenStreams.set(remoteUserId, stream)
+      }
 
       // Chrome can fire ontrack while the track is still muted → black frame until unmute.
       if (track.kind === 'video' && track.muted) {
@@ -819,6 +825,21 @@ export class WebRtcManager {
     }
   }
 
+  /**
+   * Show a peer's screen again after they restart a share. The sender reuses its
+   * track slot via replaceTrack, so no new `ontrack` fires and the receiver would
+   * otherwise sit on an empty stage. There is no mute/unmute transition to rely
+   * on either: a stopped sender keeps the inbound track unmuted.
+   */
+  redeliverRemoteScreen(remoteUserId: string): boolean {
+    const stream = this.remoteScreenStreams.get(remoteUserId)
+    if (!stream) return false
+    if (!stream.getVideoTracks().some((t) => t.readyState === 'live')) return false
+    logWebrtc('reexibindo tela do peer (compartilhamento reiniciado)', { peer: remoteUserId })
+    this.onRemoteStream(remoteUserId, stream)
+    return true
+  }
+
   removePeer(remoteUserId: string): void {
     const pc = this.peers.get(remoteUserId)
     if (pc) {
@@ -827,6 +848,7 @@ export class WebRtcManager {
     }
     this.screenVideoSenders.delete(remoteUserId)
     this.screenAudioSenders.delete(remoteUserId)
+    this.remoteScreenStreams.delete(remoteUserId)
     this.stopSpeakingWatch(remoteUserId)
     this.onRemoteStreamRemoved(remoteUserId)
   }
