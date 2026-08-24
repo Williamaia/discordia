@@ -25,13 +25,13 @@ export function getScreenQuality(id: ScreenQualityId): ScreenQualityPreset {
 
 export function displayMediaConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
   // Prefer window/app capture for games. See screenCapture.ts for Chromium options.
+  // No width/height: forcing them crops the window and looks like zoom.
   return {
     video: {
-      // Prefer ideal only — hard max can make some browsers produce a black track.
-      width: { ideal: preset.width },
-      height: { ideal: preset.height },
       frameRate: { ideal: preset.frameRate },
       displaySurface: 'window',
+      // @ts-expect-error resizeMode avoids crop-and-scale on display tracks
+      resizeMode: 'none',
     },
     // Optional tab/system audio (Chrome shows a checkbox). Receiver has a separate volume slider.
     audio: {

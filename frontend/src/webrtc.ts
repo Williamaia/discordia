@@ -10,6 +10,7 @@ import {
   logCapture,
   logCaptureError,
   logWebrtc,
+  scaleResolutionDownBy,
   startCaptureWatchdog,
 } from './screenCapture'
 
@@ -395,9 +396,8 @@ export class WebRtcManager {
     }
 
     try {
+      // Only frameRate — width/height applyConstraints crops and looks like zoom.
       await videoTrack.applyConstraints({
-        width: { ideal: preset.width },
-        height: { ideal: preset.height },
         frameRate: { ideal: preset.frameRate },
       })
     } catch {
@@ -461,12 +461,12 @@ export class WebRtcManager {
 
       if (videoSender) {
         await videoSender.replaceTrack(videoTrack)
-        await this.applyVideoEncoding(videoSender, preset.maxBitrate, preset.frameRate)
+        await this.applyVideoEncoding(videoSender, videoTrack, preset)
         logWebrtc('replaceTrack vídeo', { peer: remoteUserId })
       } else {
         videoSender = pc.addTrack(videoTrack, stream)
         this.screenVideoSenders.set(remoteUserId, videoSender)
-        await this.applyVideoEncoding(videoSender, preset.maxBitrate, preset.frameRate)
+        await this.applyVideoEncoding(videoSender, videoTrack, preset)
         needsOffer = true
         logWebrtc('addTrack vídeo', { peer: remoteUserId })
       }
@@ -567,17 +567,25 @@ export class WebRtcManager {
 
   private async applyVideoEncoding(
     sender: RTCRtpSender,
-    maxBitrate: number,
-    maxFramerate: number,
+    track: MediaStreamTrack,
+    preset: ScreenQualityPreset,
   ): Promise<void> {
     try {
       const params = sender.getParameters()
       if (!params.encodings || params.encodings.length === 0) {
         params.encodings = [{}]
       }
-      params.encodings[0].maxBitrate = maxBitrate
-      params.encodings[0].maxFramerate = maxFramerate
+      const scale = scaleResolutionDownBy(track, preset)
+      params.encodings[0].maxBitrate = preset.maxBitrate
+      params.encodings[0].maxFramerate = preset.frameRate
+      params.encodings[0].scaleResolutionDownBy = scale
       await sender.setParameters(params)
+      logWebrtc('encoding aplicada', {
+        maxBitrate: preset.maxBitrate,
+        maxFramerate: preset.frameRate,
+        scaleResolutionDownBy: scale,
+        capture: track.getSettings(),
+      })
     } catch {
       // Encoding limits are best-effort across browsers
     }
