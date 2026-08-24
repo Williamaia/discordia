@@ -4,6 +4,7 @@ import { ParticipantList } from './components/ParticipantList'
 import { RemoteAudio } from './components/RemoteAudio'
 import { ScreenStage } from './components/ScreenStage'
 import { VoiceDock } from './components/VoiceDock'
+import { listAudioInputs, type AudioInputDevice } from './audioConstraints'
 import { SignalingClient, fetchIceConfig, uploadAvatar } from './signaling'
 import { prepareAvatarFile } from './prepareAvatar'
 import { DEFAULT_SCREEN_QUALITY, type ScreenQualityId } from './screenQuality'
@@ -32,6 +33,9 @@ export default function App() {
   const [screenQuality, setScreenQuality] = useState<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
   const [outputVolume, setOutputVolume] = useState(1)
   const [shareVolume, setShareVolume] = useState(0.35)
+  const [micAvailable, setMicAvailable] = useState(true)
+  const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([])
+  const [audioInputId, setAudioInputId] = useState<string>('')
 
   const signalingRef = useRef<SignalingClient | null>(null)
   const webrtcRef = useRef<WebRtcManager | null>(null)
@@ -61,6 +65,13 @@ export default function App() {
     screenQualityRef.current = screenQuality
   }, [screenQuality])
 
+  const refreshAudioInputs = useCallback(async () => {
+    const devices = await listAudioInputs()
+    setAudioInputs(devices)
+    const active = webrtcRef.current?.getAudioInputId() ?? ''
+    setAudioInputId(devices.some((d) => d.deviceId === active) ? active : '')
+  }, [])
+
   const updateSpeaking = useCallback((userId: string, speaking: boolean) => {
     setSpeakingIds((prev) => {
       const next = new Set(prev)
@@ -87,6 +98,9 @@ export default function App() {
     setDeafened(false)
     setNoiseSuppression(true)
     setChannelName('sala-geral')
+    setMicAvailable(true)
+    setAudioInputs([])
+    setAudioInputId('')
     if (channelNameTimer.current) {
       window.clearTimeout(channelNameTimer.current)
       channelNameTimer.current = null
@@ -134,6 +148,16 @@ export default function App() {
           const manager = webrtcRef.current
           if (!manager) return
           await manager.init(iceServers, me)
+
+          const hasMic = manager.hasMicrophone()
+          setMicAvailable(hasMic)
+          setMicEnabled(hasMic)
+          await refreshAudioInputs()
+          if (!hasMic) {
+            setError(
+              'Nenhum microfone disponível — você entrou no modo somente ouvir. Conecte o fone e escolha a entrada na barra inferior.',
+            )
+          }
 
           for (const p of message.participants ?? []) {
             if (p.userId !== me) {
@@ -348,7 +372,45 @@ export default function App() {
     client.connect()
   }
 
+  async function handleAudioInputChange(deviceId: string) {
+    const manager = webrtcRef.current
+    if (!manager) return
+    const previous = audioInputId
+    setAudioInputId(deviceId)
+    const ok = await manager.setAudioInput(deviceId || null)
+    if (!ok) {
+      setAudioInputId(previous)
+      setError('Não foi possível usar essa entrada de áudio.')
+      return
+    }
+    setMicAvailable(manager.hasMicrophone())
+    setMicEnabled(manager.isMicEnabled())
+    setError(null)
+    await refreshAudioInputs()
+  }
+
   async function toggleMic() {
+    if (!micAvailable) {
+      const manager = webrtcRef.current
+      const acquired = (await manager?.enableMicrophone()) ?? false
+      setMicAvailable(acquired)
+      if (!acquired) {
+        setError('Nenhum microfone detectado. Conecte o fone e permita o acesso no navegador.')
+        return
+      }
+      setMicEnabled(true)
+      await manager?.setMicEnabled(true)
+      await refreshAudioInputs()
+      setError(null)
+      const me = localUserIdRef.current
+      if (me) {
+        setParticipants((prev) =>
+          prev.map((p) => (p.userId === me ? { ...p, micEnabled: true } : p)),
+        )
+      }
+      return
+    }
+
     if (deafened) {
       setDeafened(false)
       const restore = micBeforeDeafen.current
@@ -527,6 +589,16 @@ export default function App() {
     }
   }, [cleanup])
 
+  // Keep the input list fresh when a headset is plugged in or removed.
+  useEffect(() => {
+    if (phase !== 'room') return
+    const devices = navigator.mediaDevices
+    if (!devices?.addEventListener) return
+    const onChange = () => void refreshAudioInputs()
+    devices.addEventListener('devicechange', onChange)
+    return () => devices.removeEventListener('devicechange', onChange)
+  }, [phase, refreshAudioInputs])
+
   const sharer = participants.find((p) => p.userId === screenSharerId)
   const displayScreenStream = screenStream
   const isLive = Boolean(displayScreenStream)
@@ -622,6 +694,10 @@ export default function App() {
         deafened={deafened}
         noiseSuppression={noiseSuppression}
         sharingScreen={sharingScreen}
+        micAvailable={micAvailable}
+        audioInputs={audioInputs}
+        audioInputId={audioInputId}
+        onAudioInputChange={(id) => void handleAudioInputChange(id)}
         screenQuality={screenQuality}
         outputVolume={outputVolume}
         shareVolume={shareVolume}
