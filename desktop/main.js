@@ -214,6 +214,9 @@ function registerCaptureHandler(targetSession) {
           mode: resolved.mode,
           name: resolved.source.name,
         })
+        // 'loopback' is downgraded to 'loopbackWithoutChrome' by Electron because
+        // the page asks for restrictOwnAudio, which keeps the call audio we play
+        // out of the mix. Without it everyone hears their own voice echoed back.
         callback({ video: resolved.source, audio: 'loopback' })
       })
       .catch((error) => {

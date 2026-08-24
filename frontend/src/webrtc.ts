@@ -5,6 +5,7 @@ import { getDesktop, isDesktopApp } from './desktop'
 import { getScreenQuality, type ScreenQualityId, type ScreenQualityPreset } from './screenQuality'
 import {
   createCaptureController,
+  describeCaptureAudioTrack,
   describeCaptureTrack,
   gameDisplayMediaConstraints,
   gameDisplayMediaConstraintsFallback,
@@ -522,6 +523,11 @@ export class WebRtcManager {
       logCapture(
         'aviso: superfície é monitor inteiro — para jogos, prefira a janela/aplicativo no seletor',
       )
+    }
+
+    const sharedAudioTrack = stream.getAudioTracks()[0]
+    if (sharedAudioTrack) {
+      logCapture('áudio do compartilhamento', describeCaptureAudioTrack(sharedAudioTrack))
     }
 
     try {
