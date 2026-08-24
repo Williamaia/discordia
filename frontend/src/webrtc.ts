@@ -1,6 +1,7 @@
 import type { SignalMessage } from './types'
 import type { SignalingClient } from './signaling'
 import { getProcessedMicrophoneStream } from './audioConstraints'
+import { getDesktop, isDesktopApp } from './desktop'
 import { getScreenQuality, type ScreenQualityId, type ScreenQualityPreset } from './screenQuality'
 import {
   createCaptureController,
@@ -54,6 +55,8 @@ export class WebRtcManager {
   private activeQualityId: ScreenQualityId = '1080p'
   private recovering = false
   private audioInputId: string | null = null
+  private autoRecoverAttempts = 0
+  private autoRecoverTimer: number | null = null
 
   constructor(options: {
     signaling: SignalingClient
@@ -437,6 +440,7 @@ export class WebRtcManager {
   }
 
   async startScreenShare(qualityId: ScreenQualityId = '1080p'): Promise<MediaStream> {
+    this.autoRecoverAttempts = 0
     this.activeQualityId = qualityId
     const preset = getScreenQuality(qualityId)
     const stream = await this.acquireDisplayMedia(preset)
@@ -687,7 +691,49 @@ export class WebRtcManager {
     }
     // freeze: keep watchdog so spontaneous resume (borderless/restore) clears the banner.
 
+    // Desktop knows which source was picked, so it can rebuild silently.
+    if (isDesktopApp() && this.screenStream) {
+      void this.attemptAutoRecovery()
+      return
+    }
+
     this.onCaptureInterrupted({ reason, message })
+  }
+
+  /**
+   * Desktop-only: rebuild the capture without user interaction. After repeated
+   * failures we ask the shell for a screen instead — the usual sign that the game
+   * went into exclusive fullscreen, where window capture cannot work.
+   */
+  private async attemptAutoRecovery(): Promise<void> {
+    if (this.recovering) return
+    this.autoRecoverAttempts += 1
+    const attempt = this.autoRecoverAttempts
+
+    try {
+      if (attempt >= 2) {
+        logCapture('captura de janela falhou repetidamente — usando a tela do jogo')
+        await getDesktop()?.fallbackToScreen()
+      }
+      await this.recoverScreenShare()
+      this.autoRecoverAttempts = 0
+      logCapture('captura recriada automaticamente', { attempt })
+      this.onCaptureResumed()
+    } catch (e) {
+      logCaptureError('falha ao recriar captura automaticamente', e)
+      if (attempt >= 3) {
+        this.autoRecoverAttempts = 0
+        this.onCaptureInterrupted({
+          reason: 'freeze',
+          message: 'Não foi possível retomar a captura do jogo automaticamente.',
+        })
+        return
+      }
+      this.autoRecoverTimer = window.setTimeout(() => {
+        this.autoRecoverTimer = null
+        void this.attemptAutoRecovery()
+      }, 1_500)
+    }
   }
 
   private async applyVideoEncoding(
@@ -721,6 +767,12 @@ export class WebRtcManager {
     this.stopCaptureWatchdog()
     this.captureInterrupted = false
     this.recovering = false
+    this.autoRecoverAttempts = 0
+    if (this.autoRecoverTimer !== null) {
+      window.clearTimeout(this.autoRecoverTimer)
+      this.autoRecoverTimer = null
+    }
+    void getDesktop()?.clearSource()
     const screenTracks = this.screenStream?.getTracks() ?? []
 
     // Detach from peer connections first, then stop media tracks.
