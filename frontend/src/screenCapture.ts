@@ -76,8 +76,10 @@ export function gameDisplayMediaConstraints(
     preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',
-    // Keep the picker focused on applications/windows (game), not full screens.
-    monitorTypeSurfaces: 'exclude',
+    // Windows/app tab is preferred via displaySurface, but screens must stay available:
+    // an exclusive-fullscreen game minimizes on Alt+Tab and Chromium drops minimized
+    // windows from the picker, which would otherwise leave nothing to select.
+    monitorTypeSurfaces: 'include',
     systemAudio: 'include',
   }
 
