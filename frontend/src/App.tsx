@@ -560,7 +560,9 @@ export default function App() {
       setScreenStream(null)
       setCaptureNeedsReselect(false)
       if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        setError('Compartilhamento cancelado ou bloqueado pelo navegador.')
+        setError(
+          'Compartilhamento cancelado. Se o jogo não aparecer na lista de janelas, ele minimizou ao sair do fullscreen — use o modo "em janela sem bordas" (borderless) para que ele continue listado.',
+        )
       } else if (e instanceof Error) {
         setError(e.message)
       } else {
