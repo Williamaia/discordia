@@ -26,6 +26,7 @@ export function ScreenStage({
   const stageRef = externalRef ?? internalRef
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null)
   const quality = getScreenQuality(screenQuality)
 
   useEffect(() => {
@@ -44,6 +45,27 @@ export function ScreenStage({
         void el.play().catch(() => {})
       }, 100)
     })
+  }, [stream])
+
+  // Real incoming resolution — reveals a cropped/scaled capture at a glance.
+  useEffect(() => {
+    const el = videoRef.current
+    if (!el || !stream) {
+      setVideoSize(null)
+      return
+    }
+    const update = () => {
+      if (el.videoWidth > 0) {
+        setVideoSize({ width: el.videoWidth, height: el.videoHeight })
+      }
+    }
+    update()
+    el.addEventListener('loadedmetadata', update)
+    el.addEventListener('resize', update)
+    return () => {
+      el.removeEventListener('loadedmetadata', update)
+      el.removeEventListener('resize', update)
+    }
   }, [stream])
 
   useEffect(() => {
@@ -86,8 +108,9 @@ export function ScreenStage({
           </div>
         </div>
         <div className="stage-badges">
-          <span className="quality-badge">
-            {quality.label} {quality.frameRate}FPS
+          <span className="quality-badge" title="Resolução recebida / limite de qualidade">
+            {videoSize ? `${videoSize.width}×${videoSize.height}` : quality.label}{' '}
+            {quality.frameRate}FPS
           </span>
           {isLive && <span className="live-badge">AO VIVO</span>}
         </div>
