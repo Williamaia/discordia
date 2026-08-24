@@ -11,6 +11,12 @@ export type GameDisplayMediaOptions = DisplayMediaStreamOptions & {
   controller?: CaptureController
 }
 
+/** Chromium/Electron audio constraints for display capture. */
+type DisplayAudioConstraints = MediaTrackConstraints & {
+  suppressLocalAudioPlayback?: boolean
+  restrictOwnAudio?: boolean
+}
+
 declare global {
   interface CaptureController {
     setFocusBehavior?(behavior: 'focus-captured-surface' | 'no-focus-change'): void
@@ -64,15 +70,19 @@ export function gameDisplayMediaConstraints(
     resizeMode: 'none',
   }
 
+  const audio: DisplayAudioConstraints = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    suppressLocalAudioPlayback: true,
+    // System loopback would otherwise re-send everyone's voice back to them,
+    // since the call audio is played by this very app.
+    restrictOwnAudio: true,
+  }
+
   const options: GameDisplayMediaOptions = {
     video,
-    audio: {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      // @ts-expect-error suppressLocalAudioPlayback is Chromium-specific
-      suppressLocalAudioPlayback: true,
-    },
+    audio,
     preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',
@@ -151,6 +161,20 @@ export function describeCaptureTrack(track: MediaStreamTrack): Record<string, un
     frameRate: settings.frameRate,
     deviceId: settings.deviceId,
     cursor: settings.cursor,
+  }
+}
+
+/**
+ * On the desktop the audio track should come from `loopbackWithoutChrome`, which
+ * is the system mix minus our own playback — otherwise every participant hears
+ * their own voice back through the share.
+ */
+export function describeCaptureAudioTrack(track: MediaStreamTrack): Record<string, unknown> {
+  const settings = track.getSettings() as MediaTrackSettings & { restrictOwnAudio?: boolean }
+  return {
+    label: track.label || '(sem nome)',
+    deviceId: settings.deviceId,
+    excludesOwnPlayback: settings.restrictOwnAudio === true,
   }
 }
 
