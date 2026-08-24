@@ -5,6 +5,8 @@ import { RemoteAudio } from './components/RemoteAudio'
 import { ScreenStage } from './components/ScreenStage'
 import { VoiceDock } from './components/VoiceDock'
 import { listAudioInputs, type AudioInputDevice } from './audioConstraints'
+import { getDesktop, isDesktopApp, type DesktopCaptureSource, type DetectedGame } from './desktop'
+import { SourcePicker } from './components/SourcePicker'
 import { SignalingClient, fetchIceConfig, uploadAvatar } from './signaling'
 import { prepareAvatarFile } from './prepareAvatar'
 import { DEFAULT_SCREEN_QUALITY, type ScreenQualityId } from './screenQuality'
@@ -33,6 +35,8 @@ export default function App() {
   const [screenQuality, setScreenQuality] = useState<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
   const [outputVolume, setOutputVolume] = useState(1)
   const [shareVolume, setShareVolume] = useState(0.35)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [detectedGame, setDetectedGame] = useState<DetectedGame | null>(null)
   const [micAvailable, setMicAvailable] = useState(true)
   const [audioInputs, setAudioInputs] = useState<AudioInputDevice[]>([])
   const [audioInputId, setAudioInputId] = useState<string>('')
@@ -52,6 +56,11 @@ export default function App() {
   } | null>(null)
 
   const screenQualityRef = useRef<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
+  const sharingScreenRef = useRef(false)
+
+  useEffect(() => {
+    sharingScreenRef.current = sharingScreen
+  }, [sharingScreen])
 
   useEffect(() => {
     phaseRef.current = phase
@@ -531,6 +540,38 @@ export default function App() {
       return
     }
 
+    // Desktop shows our own game list; the browser opens Chrome's picker.
+    if (isDesktopApp()) {
+      setPickerOpen(true)
+      return
+    }
+
+    await beginScreenShare()
+  }
+
+  async function handlePickSource(source: DesktopCaptureSource) {
+    setPickerOpen(false)
+    setDetectedGame(null)
+    await getDesktop()?.selectSource(source.id)
+    await beginScreenShare()
+  }
+
+  async function shareDetectedGame(game: DetectedGame) {
+    setDetectedGame(null)
+    if (sharingScreenRef.current) return
+    if (screenSharerIdRef.current && screenSharerIdRef.current !== localUserIdRef.current) {
+      setError('Outra pessoa já está compartilhando a tela.')
+      return
+    }
+    await getDesktop()?.selectSource(game.id)
+    await beginScreenShare()
+  }
+
+  async function beginScreenShare() {
+    const manager = webrtcRef.current
+    const signaling = signalingRef.current
+    if (!manager || !signaling) return
+
     let captured = false
     try {
       const stream = await manager.startScreenShare(screenQualityRef.current)
@@ -591,6 +632,16 @@ export default function App() {
     }
   }, [cleanup])
 
+  // Desktop shell tells us when a game window shows up.
+  useEffect(() => {
+    const desktop = getDesktop()
+    if (!desktop || phase !== 'room') return
+    return desktop.onGameDetected((game) => {
+      if (sharingScreenRef.current) return
+      setDetectedGame(game)
+    })
+  }, [phase])
+
   // Keep the input list fresh when a headset is plugged in or removed.
   useEffect(() => {
     if (phase !== 'room') return
@@ -649,6 +700,24 @@ export default function App() {
       </header>
 
       <div className="room-layout">
+        {detectedGame && !sharingScreen && (
+          <p className="capture-banner room-error" role="status" data-testid="game-detected">
+            Detectamos “{detectedGame.name}”. Quer transmitir esse jogo?
+            <span className="capture-banner-actions">
+              <button
+                type="button"
+                className="btn capture-reselect-btn"
+                onClick={() => void shareDetectedGame(detectedGame)}
+              >
+                Transmitir
+              </button>
+              <button type="button" className="linkish" onClick={() => setDetectedGame(null)}>
+                Ignorar
+              </button>
+            </span>
+          </p>
+        )}
+
         {captureNeedsReselect && sharingScreen && (
           <p className="capture-banner room-error" role="status" data-testid="capture-reselect">
             Captura interrompida (fullscreen exclusivo, mudança de resolução ou janela fechada).
@@ -714,6 +783,13 @@ export default function App() {
         onFullscreen={() => void requestStageFullscreen()}
         onLeave={() => void leaveRoom()}
       />
+
+      {pickerOpen && (
+        <SourcePicker
+          onPick={(source) => void handlePickSource(source)}
+          onCancel={() => setPickerOpen(false)}
+        />
+      )}
 
       <div className="hidden-audio">
         {[...remoteStreams.entries()].map(([userId, stream]) =>
