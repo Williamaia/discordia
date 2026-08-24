@@ -75,8 +75,10 @@ export function gameDisplayMediaConstraints(
     noiseSuppression: false,
     autoGainControl: false,
     suppressLocalAudioPlayback: true,
-    // System loopback would otherwise re-send everyone's voice back to them,
-    // since the call audio is played by this very app.
+    // Asks the browser to keep our own playback (the call audio) out of the
+    // system mix. Measured on Electron 43 it changes nothing, which is why the
+    // desktop instead captures the game process' audio; in a plain browser it
+    // is the only defence against sending everyone's voice back to them.
     restrictOwnAudio: true,
   }
 
@@ -165,16 +167,14 @@ export function describeCaptureTrack(track: MediaStreamTrack): Record<string, un
 }
 
 /**
- * On the desktop the audio track should come from `loopbackWithoutChrome`, which
- * is the system mix minus our own playback — otherwise every participant hears
- * their own voice back through the share.
+ * On the desktop this track carries only the shared game's audio ("Áudio do
+ * jogo"), captured from that process alone. A label of "System audio" means the
+ * whole system mix came through and viewers will hear themselves.
  */
 export function describeCaptureAudioTrack(track: MediaStreamTrack): Record<string, unknown> {
-  const settings = track.getSettings() as MediaTrackSettings & { restrictOwnAudio?: boolean }
   return {
     label: track.label || '(sem nome)',
-    deviceId: settings.deviceId,
-    excludesOwnPlayback: settings.restrictOwnAudio === true,
+    isolatedFromCallAudio: track.label === 'Áudio do jogo',
   }
 }
 
