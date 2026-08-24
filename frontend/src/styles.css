@@ -613,6 +613,11 @@ select {
   display: block;
   width: 100%;
   height: 100%;
+  /* As a grid item the default min-height:auto is the video's intrinsic height,
+     so a 1080p capture keeps a 900px box inside a shorter viewport and gets
+     cropped by overflow:hidden — object-fit never gets a chance to fit it. */
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   background: #000;
 }
