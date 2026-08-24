@@ -53,6 +53,8 @@ export class WebRtcManager {
   private screenAudioSenders = new Map<string, RTCRtpSender[]>()
   /** Inbound screen streams per peer, so a restarted share can be shown again. */
   private remoteScreenStreams = new Map<string, MediaStream>()
+  /** Peers that joined mid-share and still need an offer carrying our screen. */
+  private pendingScreenRenegotiation = new Set<string>()
   private stopWatchdog: (() => void) | null = null
   private captureInterrupted = false
   private activeQualityId: ScreenQualityId = '1080p'
@@ -280,6 +282,12 @@ export class WebRtcManager {
       pc.addTransceiver('audio', { direction: 'recvonly' })
     }
     if (this.screenStream) {
+      // Someone joined while we share. If they are the one offering, their offer
+      // has no m-line for our screen and an answer cannot add one, so the share
+      // only reaches them through a follow-up offer of ours.
+      if (!initiator) {
+        this.pendingScreenRenegotiation.add(remoteUserId)
+      }
       const videoTrack = this.screenStream.getVideoTracks()[0]
       if (videoTrack) {
         const sender = pc.addTrack(videoTrack, this.screenStream)
@@ -417,6 +425,13 @@ export class WebRtcManager {
       targetUserId: remoteUserId,
       sdp: answer.sdp,
     })
+
+    if (this.pendingScreenRenegotiation.delete(remoteUserId)) {
+      logWebrtc('renegociando para entregar a tela a quem acabou de entrar', {
+        peer: remoteUserId,
+      })
+      await this.createAndSendOffer(remoteUserId, pc)
+    }
   }
 
   private async handleAnswer(remoteUserId: string, sdp?: string): Promise<void> {
@@ -785,6 +800,7 @@ export class WebRtcManager {
       this.autoRecoverTimer = null
     }
     void getDesktop()?.clearSource()
+    this.pendingScreenRenegotiation.clear()
     const screenTracks = this.screenStream?.getTracks() ?? []
 
     // Detach from peer connections first, then stop media tracks.
@@ -849,6 +865,7 @@ export class WebRtcManager {
     this.screenVideoSenders.delete(remoteUserId)
     this.screenAudioSenders.delete(remoteUserId)
     this.remoteScreenStreams.delete(remoteUserId)
+    this.pendingScreenRenegotiation.delete(remoteUserId)
     this.stopSpeakingWatch(remoteUserId)
     this.onRemoteStreamRemoved(remoteUserId)
   }

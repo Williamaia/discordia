@@ -50,6 +50,10 @@ export function SourcePicker({ onPick, onCancel }: SourcePickerProps) {
         {windows.length > 0 && (
           <section className="picker-section">
             <h3>Aplicativos e jogos</h3>
+            <p className="picker-hint">
+              Escolher o jogo transmite o som dele, e só dele — o áudio da conversa não é
+              reenviado.
+            </p>
             <div className="picker-grid" data-testid="picker-windows">
               {windows.map((source) => (
                 <SourceTile key={source.id} source={source} onPick={onPick} />
@@ -63,7 +67,8 @@ export function SourcePicker({ onPick, onCancel }: SourcePickerProps) {
             <h3>Telas</h3>
             <p className="picker-hint">
               Use uma tela quando o jogo estiver em fullscreen exclusivo — nesse modo o Windows
-              não permite capturar a janela do jogo.
+              não permite capturar a janela do jogo. A tela vai sem som: para levar o áudio,
+              escolha o jogo na lista acima (funciona mesmo em fullscreen).
             </p>
             <div className="picker-grid" data-testid="picker-screens">
               {screens.map((source) => (
