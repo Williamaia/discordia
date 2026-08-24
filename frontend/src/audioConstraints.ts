@@ -1,11 +1,39 @@
+export interface AudioInputDevice {
+  deviceId: string
+  label: string
+}
+
+/**
+ * Available microphones. Labels are only populated after mic permission is granted,
+ * so callers should refresh this list once a stream has been acquired.
+ */
+export async function listAudioInputs(): Promise<AudioInputDevice[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return []
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    return devices
+      .filter((d) => d.kind === 'audioinput')
+      .map((d, index) => ({
+        deviceId: d.deviceId,
+        label: d.label || `Entrada ${index + 1}`,
+      }))
+  } catch {
+    return []
+  }
+}
+
 /**
  * Prefer strongest browser noise controls available (Chrome voiceIsolation, etc.).
  * Falls back gracefully when a constraint is unsupported.
+ * When deviceId is given, that input is required; callers handle the failure.
  */
-export async function getProcessedMicrophoneStream(): Promise<MediaStream> {
+export async function getProcessedMicrophoneStream(deviceId?: string | null): Promise<MediaStream> {
+  const device = deviceId ? { deviceId: { exact: deviceId } } : {}
+
   const attempts: MediaStreamConstraints[] = [
     {
       audio: {
+        ...device,
         channelCount: 1,
         echoCancellation: true,
         noiseSuppression: true,
@@ -18,6 +46,7 @@ export async function getProcessedMicrophoneStream(): Promise<MediaStream> {
     },
     {
       audio: {
+        ...device,
         channelCount: { ideal: 1 },
         echoCancellation: { ideal: true },
         noiseSuppression: { ideal: true },
@@ -26,7 +55,7 @@ export async function getProcessedMicrophoneStream(): Promise<MediaStream> {
       video: false,
     },
     {
-      audio: true,
+      audio: deviceId ? { ...device } : true,
       video: false,
     },
   ]

@@ -1,3 +1,4 @@
+import type { AudioInputDevice } from '../audioConstraints'
 import {
   SCREEN_QUALITY_PRESETS,
   getScreenQuality,
@@ -23,6 +24,10 @@ interface VoiceDockProps {
   deafened: boolean
   noiseSuppression: boolean
   sharingScreen: boolean
+  micAvailable: boolean
+  audioInputs: AudioInputDevice[]
+  audioInputId: string
+  onAudioInputChange: (deviceId: string) => void
   screenQuality: ScreenQualityId
   outputVolume: number
   shareVolume: number
@@ -44,6 +49,10 @@ export function VoiceDock({
   deafened,
   noiseSuppression,
   sharingScreen,
+  micAvailable,
+  audioInputs,
+  audioInputId,
+  onAudioInputChange,
   screenQuality,
   outputVolume,
   shareVolume,
@@ -102,7 +111,13 @@ export function VoiceDock({
           type="button"
           className={`dock-round${micEnabled && !deafened ? '' : ' is-off'}`}
           onClick={onToggleMic}
-          title={micEnabled ? 'Silenciar' : 'Ativar microfone'}
+          title={
+            !micAvailable
+              ? 'Sem microfone — clique para tentar conectar'
+              : micEnabled
+                ? 'Silenciar'
+                : 'Ativar microfone'
+          }
           data-testid="mic-button"
         >
           {micEnabled && !deafened ? <IconMic size={20} /> : <IconMicOff size={20} />}
@@ -134,6 +149,23 @@ export function VoiceDock({
         >
           <IconExpand size={18} />
         </button>
+        <label className="dock-quality-pill" title="Entrada de áudio (microfone)">
+          <select
+            data-testid="audio-input-select"
+            value={audioInputId}
+            onChange={(e) => onAudioInputChange(e.target.value)}
+            aria-label="Entrada de áudio"
+          >
+            <option value="">
+              {micAvailable ? 'Entrada padrão' : 'Sem microfone (somente ouvir)'}
+            </option>
+            {audioInputs.map((device) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {device.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="dock-quality-pill" title="Qualidade do compartilhamento">
           <select
             data-testid="quality-select"

@@ -53,6 +53,7 @@ export class WebRtcManager {
   private captureInterrupted = false
   private activeQualityId: ScreenQualityId = '1080p'
   private recovering = false
+  private audioInputId: string | null = null
 
   constructor(options: {
     signaling: SignalingClient
@@ -84,8 +85,14 @@ export class WebRtcManager {
     }
 
     if (!this.localStream) {
-      this.localStream = await getProcessedMicrophoneStream()
-      this.watchSpeaking('local', this.localStream)
+      try {
+        this.localStream = await getProcessedMicrophoneStream(this.audioInputId)
+        this.watchSpeaking('local', this.localStream)
+      } catch (e) {
+        // No headset/mic plugged in: join as listener instead of failing the whole room.
+        this.micEnabled = false
+        logWebrtc('microfone indisponível — entrando em modo somente ouvir', e)
+      }
     }
   }
 
@@ -93,16 +100,131 @@ export class WebRtcManager {
     return this.localStream
   }
 
+  hasMicrophone(): boolean {
+    return this.localStream !== null
+  }
+
+  getAudioInputId(): string | null {
+    return this.audioInputId ?? this.localStream?.getAudioTracks()[0]?.getSettings().deviceId ?? null
+  }
+
+  /** Switch microphone without renegotiating: replaceTrack on the existing senders. */
+  async setAudioInput(deviceId: string | null): Promise<boolean> {
+    this.audioInputId = deviceId
+
+    if (!this.localStream) {
+      // Listener mode: acquiring the device also attaches it to every peer.
+      return this.enableMicrophone()
+    }
+
+    let stream: MediaStream
+    try {
+      stream = await getProcessedMicrophoneStream(deviceId)
+    } catch (e) {
+      logWebrtc('falha ao trocar entrada de áudio', e)
+      return false
+    }
+
+    const micTrack = stream.getAudioTracks()[0]
+    if (!micTrack) {
+      stream.getTracks().forEach((t) => t.stop())
+      return false
+    }
+    micTrack.enabled = this.micEnabled
+
+    const previous = this.localStream
+    const previousTrackIds = new Set(previous.getAudioTracks().map((t) => t.id))
+
+    for (const [remoteUserId, pc] of this.peers) {
+      const screenAudio = new Set(this.screenAudioSenders.get(remoteUserId) ?? [])
+      for (const sender of pc.getSenders()) {
+        if (screenAudio.has(sender)) continue
+        if (!sender.track || sender.track.kind !== 'audio') continue
+        if (!previousTrackIds.has(sender.track.id)) continue
+        await sender.replaceTrack(micTrack)
+        logWebrtc('entrada de áudio substituída', { peer: remoteUserId })
+      }
+    }
+
+    this.stopSpeakingWatch('local')
+    if (this.localUserId) this.stopSpeakingWatch(this.localUserId)
+    previous.getTracks().forEach((t) => t.stop())
+
+    this.localStream = stream
+    this.watchSpeaking('local', stream)
+    return true
+  }
+
   isMicEnabled(): boolean {
     return this.micEnabled
   }
 
-  async setMicEnabled(enabled: boolean): Promise<void> {
+  /**
+   * Acquire the mic after joining (headset plugged in later) and start sending it,
+   * reusing the recvonly audio transceiver created when we joined without a mic.
+   */
+  async enableMicrophone(): Promise<boolean> {
+    if (this.localStream) return true
+
+    let stream: MediaStream
+    try {
+      stream = await getProcessedMicrophoneStream(this.audioInputId)
+    } catch (e) {
+      logWebrtc('falha ao ativar microfone', e)
+      return false
+    }
+
+    const micTrack = stream.getAudioTracks()[0]
+    if (!micTrack) {
+      stream.getTracks().forEach((t) => t.stop())
+      return false
+    }
+
+    this.localStream = stream
+    this.watchSpeaking('local', stream)
+    this.micEnabled = true
+    this.signaling.send({ type: 'MIC_STATE', micEnabled: true })
+
+    for (const [remoteUserId, pc] of this.peers) {
+      const screenAudio = new Set(this.screenAudioSenders.get(remoteUserId) ?? [])
+      let attached = false
+
+      for (const transceiver of pc.getTransceivers()) {
+        if (screenAudio.has(transceiver.sender)) continue
+        if (transceiver.sender.track) continue
+        if (transceiver.receiver.track?.kind !== 'audio') continue
+        await transceiver.sender.replaceTrack(micTrack)
+        transceiver.direction = 'sendrecv'
+        attached = true
+        break
+      }
+
+      if (!attached) {
+        pc.addTrack(micTrack, stream)
+      }
+      logWebrtc('microfone anexado', { peer: remoteUserId, reusedTransceiver: attached })
+      await this.createAndSendOffer(remoteUserId, pc)
+    }
+
+    return true
+  }
+
+  async setMicEnabled(enabled: boolean): Promise<boolean> {
+    if (enabled && !this.localStream) {
+      const acquired = await this.enableMicrophone()
+      if (!acquired) {
+        this.micEnabled = false
+        this.signaling.send({ type: 'MIC_STATE', micEnabled: false })
+        return false
+      }
+    }
+
     this.micEnabled = enabled
     this.localStream?.getAudioTracks().forEach((track) => {
       track.enabled = enabled
     })
     this.signaling.send({ type: 'MIC_STATE', micEnabled: enabled })
+    return enabled
   }
 
   async setNoiseSuppression(enabled: boolean): Promise<void> {
@@ -147,6 +269,9 @@ export class WebRtcManager {
       for (const track of this.localStream.getTracks()) {
         pc.addTrack(track, this.localStream)
       }
+    } else {
+      // Listen-only: still needs an audio m-line so remote voice reaches us.
+      pc.addTransceiver('audio', { direction: 'recvonly' })
     }
     if (this.screenStream) {
       const videoTrack = this.screenStream.getVideoTracks()[0]
