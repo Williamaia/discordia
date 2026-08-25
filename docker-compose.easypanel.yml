@@ -27,8 +27,8 @@ services:
 
   livekit:
     build:
-      context: .
-      dockerfile: livekit/Dockerfile
+      context: ./livekit
+      dockerfile: Dockerfile
     restart: unless-stopped
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-devsecret-change-me}"
