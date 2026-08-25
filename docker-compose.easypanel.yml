@@ -1,5 +1,7 @@
 # EasyPanel: prefer "Aplicativo" with root Dockerfile.
-# If you keep Compose, use this single-service file.
+# Screen share at 1080p for the whole room needs the livekit service:
+#   LIVEKIT_URL must be reachable from the browser (ws://IP:7880 or wss://…).
+#   Open 7880/tcp, 7881/tcp and 7882/udp on the host.
 
 services:
   discordia:
@@ -16,5 +18,21 @@ services:
       TURN_URLS: ${TURN_URLS:-}
       TURN_USERNAME: ${TURN_USERNAME:-}
       TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      LIVEKIT_ROOM: ${LIVEKIT_ROOM:-discordia}
     expose:
       - "80"
+
+  livekit:
+    build:
+      context: .
+      dockerfile: livekit/Dockerfile
+    restart: unless-stopped
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-devsecret-change-me}"
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"

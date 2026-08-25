@@ -5,6 +5,7 @@ import com.minivoice.config.MiniVoiceProperties;
 import com.minivoice.model.AccessToken;
 import com.minivoice.model.RoomUser;
 import com.minivoice.service.AvatarService;
+import com.minivoice.service.LiveKitTokenService;
 import com.minivoice.service.RoomService;
 import com.minivoice.service.TokenService;
 import com.minivoice.signaling.SignalMessage;
@@ -34,6 +35,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     private final TokenService tokenService;
     private final AvatarService avatarService;
     private final MiniVoiceProperties properties;
+    private final LiveKitTokenService liveKitTokenService;
     private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
 
     public SignalingHandler(
@@ -41,13 +43,15 @@ public class SignalingHandler extends TextWebSocketHandler {
             RoomService roomService,
             TokenService tokenService,
             AvatarService avatarService,
-            MiniVoiceProperties properties
+            MiniVoiceProperties properties,
+            LiveKitTokenService liveKitTokenService
     ) {
         this.objectMapper = objectMapper;
         this.roomService = roomService;
         this.tokenService = tokenService;
         this.avatarService = avatarService;
         this.properties = properties;
+        this.liveKitTokenService = liveKitTokenService;
     }
 
     @Override
@@ -150,6 +154,13 @@ public class SignalingHandler extends TextWebSocketHandler {
         joined.setMaxUsers(roomService.getMaxUsers());
         joined.setScreenSharerId(roomService.getScreenSharerId());
         joined.setChannelName(roomService.getChannelName());
+        if (liveKitTokenService.isEnabled()) {
+            joined.setLivekitUrl(liveKitTokenService.getUrl());
+            joined.setLivekitToken(liveKitTokenService.createAccessToken(
+                    user.getUserId(),
+                    user.getDisplayName()
+            ));
+        }
         send(session, joined);
 
         SignalMessage broadcast = SignalMessage.ofType("USER_JOINED");

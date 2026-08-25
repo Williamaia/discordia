@@ -2,6 +2,7 @@ import type { SignalMessage } from './types'
 import type { SignalingClient } from './signaling'
 import { getProcessedMicrophoneStream } from './audioConstraints'
 import { getDesktop, isDesktopApp } from './desktop'
+import { LiveKitSfu, type LiveKitJoin } from './livekitSfu'
 import {
   getScreenQuality,
   screenShareSendParams,
@@ -66,6 +67,7 @@ export class WebRtcManager {
   private audioInputId: string | null = null
   private autoRecoverAttempts = 0
   private autoRecoverTimer: number | null = null
+  private sfu: LiveKitSfu | null = null
 
   constructor(options: {
     signaling: SignalingClient
@@ -87,25 +89,53 @@ export class WebRtcManager {
     this.onError = options.onError
   }
 
-  async init(iceServers: RTCIceServer[], localUserId: string): Promise<void> {
+  async init(
+    iceServers: RTCIceServer[],
+    localUserId: string,
+    livekit?: LiveKitJoin | null,
+  ): Promise<void> {
     this.iceServers = iceServers
     this.localUserId = localUserId
 
-    // Drop peer links from a previous WS session (reconnect)
     for (const id of [...this.peers.keys()]) {
       this.removePeer(id)
+    }
+
+    if (livekit?.url && livekit.token) {
+      const sfu = new LiveKitSfu({
+        onRemoteStream: this.onRemoteStream,
+        onRemoteStreamRemoved: this.onRemoteStreamRemoved,
+        onSpeakingChange: this.onSpeakingChange,
+        onError: this.onError,
+      })
+      try {
+        await sfu.connect(livekit)
+        this.sfu = sfu
+        logWebrtc('mídia via SFU (LiveKit) — um encode de tela para todos')
+      } catch (e) {
+        logWebrtc('LiveKit indisponível — usando malha P2P', e)
+        await sfu.disconnect()
+        this.sfu = null
+      }
     }
 
     if (!this.localStream) {
       try {
         this.localStream = await getProcessedMicrophoneStream(this.audioInputId)
         this.watchSpeaking('local', this.localStream)
+        if (this.sfu) {
+          const mic = this.localStream.getAudioTracks()[0]
+          if (mic) await this.sfu.publishMicrophone(mic)
+        }
       } catch (e) {
-        // No headset/mic plugged in: join as listener instead of failing the whole room.
         this.micEnabled = false
         logWebrtc('microfone indisponível — entrando em modo somente ouvir', e)
       }
     }
+  }
+
+  usesSfu(): boolean {
+    return this.sfu !== null
   }
 
   getLocalStream(): MediaStream | null {
@@ -146,6 +176,16 @@ export class WebRtcManager {
 
     const previous = this.localStream
     const previousTrackIds = new Set(previous.getAudioTracks().map((t) => t.id))
+
+    if (this.sfu) {
+      this.stopSpeakingWatch('local')
+      if (this.localUserId) this.stopSpeakingWatch(this.localUserId)
+      previous.getTracks().forEach((t) => t.stop())
+      this.localStream = stream
+      this.watchSpeaking('local', stream)
+      await this.sfu.replaceMicrophone(micTrack)
+      return true
+    }
 
     for (const [remoteUserId, pc] of this.peers) {
       const screenAudio = new Set(this.screenAudioSenders.get(remoteUserId) ?? [])
@@ -197,6 +237,11 @@ export class WebRtcManager {
     this.micEnabled = true
     this.signaling.send({ type: 'MIC_STATE', micEnabled: true })
 
+    if (this.sfu) {
+      await this.sfu.publishMicrophone(micTrack)
+      return true
+    }
+
     for (const [remoteUserId, pc] of this.peers) {
       const screenAudio = new Set(this.screenAudioSenders.get(remoteUserId) ?? [])
       let attached = false
@@ -235,6 +280,7 @@ export class WebRtcManager {
     this.localStream?.getAudioTracks().forEach((track) => {
       track.enabled = enabled
     })
+    this.sfu?.setMicrophoneEnabled(enabled)
     this.signaling.send({ type: 'MIC_STATE', micEnabled: enabled })
     return enabled
   }
@@ -270,6 +316,7 @@ export class WebRtcManager {
   }
 
   async connectToPeer(remoteUserId: string, initiator: boolean): Promise<void> {
+    if (this.sfu) return
     if (this.peers.has(remoteUserId) || remoteUserId === this.localUserId) {
       return
     }
@@ -409,6 +456,7 @@ export class WebRtcManager {
   }
 
   async handleSignal(message: SignalMessage): Promise<void> {
+    if (this.sfu) return
     const remoteUserId = message.userId
     if (!remoteUserId) return
 
@@ -608,7 +656,11 @@ export class WebRtcManager {
     this.screenStream = stream
     this.captureInterrupted = false
 
-    await this.pushScreenTracksToPeers(stream, videoTrack, preset)
+    if (this.sfu) {
+      await this.sfu.publishScreen(stream, preset)
+    } else {
+      await this.pushScreenTracksToPeers(stream, videoTrack, preset)
+    }
 
     if (previous && previous !== stream) {
       for (const track of previous.getTracks()) {
@@ -869,6 +921,7 @@ export class WebRtcManager {
     }
     void getDesktop()?.clearSource()
     this.pendingScreenRenegotiation.clear()
+    await this.sfu?.unpublishScreen()
     const screenTracks = this.screenStream?.getTracks() ?? []
 
     // Detach from peer connections first, then stop media tracks.
@@ -984,6 +1037,8 @@ export class WebRtcManager {
   }
 
   async destroy(): Promise<void> {
+    await this.sfu?.disconnect()
+    this.sfu = null
     for (const userId of [...this.peers.keys()]) {
       this.removePeer(userId)
     }

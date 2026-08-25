@@ -25,6 +25,8 @@ public class SignalMessage {
     private String avatarUrl;
     private List<ParticipantDto> participants;
     private ParticipantDto participant;
+    private String livekitUrl;
+    private String livekitToken;
 
     public String getType() {
         return type;
@@ -160,6 +162,22 @@ public class SignalMessage {
 
     public void setParticipant(ParticipantDto participant) {
         this.participant = participant;
+    }
+
+    public String getLivekitUrl() {
+        return livekitUrl;
+    }
+
+    public void setLivekitUrl(String livekitUrl) {
+        this.livekitUrl = livekitUrl;
+    }
+
+    public String getLivekitToken() {
+        return livekitToken;
+    }
+
+    public void setLivekitToken(String livekitToken) {
+        this.livekitToken = livekitToken;
     }
 
     public static SignalMessage ofType(String type) {

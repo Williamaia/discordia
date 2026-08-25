@@ -15,6 +15,7 @@ public class MiniVoiceProperties {
     private final Cors cors = new Cors();
     private final Ice ice = new Ice();
     private final Websocket websocket = new Websocket();
+    private final Livekit livekit = new Livekit();
 
     public Room getRoom() {
         return room;
@@ -54,6 +55,10 @@ public class MiniVoiceProperties {
 
     public Websocket getWebsocket() {
         return websocket;
+    }
+
+    public Livekit getLivekit() {
+        return livekit;
     }
 
     public List<String> tokenList() {
@@ -154,6 +159,54 @@ public class MiniVoiceProperties {
 
         public void setHeartbeatTimeoutMs(long heartbeatTimeoutMs) {
             this.heartbeatTimeoutMs = heartbeatTimeoutMs;
+        }
+    }
+
+    public static class Livekit {
+        private String url = "";
+        private String apiKey = "";
+        private String apiSecret = "";
+        private String room = "discordia";
+        private long tokenTtlSeconds = 21_600;
+
+        public String getUrl() {
+            return url;
+        }
+
+        public void setUrl(String url) {
+            this.url = url;
+        }
+
+        public String getApiKey() {
+            return apiKey;
+        }
+
+        public void setApiKey(String apiKey) {
+            this.apiKey = apiKey;
+        }
+
+        public String getApiSecret() {
+            return apiSecret;
+        }
+
+        public void setApiSecret(String apiSecret) {
+            this.apiSecret = apiSecret;
+        }
+
+        public String getRoom() {
+            return room;
+        }
+
+        public void setRoom(String room) {
+            this.room = room;
+        }
+
+        public long getTokenTtlSeconds() {
+            return tokenTtlSeconds;
+        }
+
+        public void setTokenTtlSeconds(long tokenTtlSeconds) {
+            this.tokenTtlSeconds = tokenTtlSeconds;
         }
     }
 }
