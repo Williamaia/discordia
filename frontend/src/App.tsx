@@ -9,7 +9,7 @@ import { getDesktop, isDesktopApp, type DesktopCaptureSource, type DetectedGame 
 import { SourcePicker } from './components/SourcePicker'
 import { SignalingClient, fetchIceConfig, uploadAvatar } from './signaling'
 import { prepareAvatarFile } from './prepareAvatar'
-import { DEFAULT_SCREEN_QUALITY, type ScreenQualityId } from './screenQuality'
+import { DEFAULT_SCREEN_QUALITY, ROOM_MAX_USERS, type ScreenQualityId } from './screenQuality'
 import type { Participant, SignalMessage } from './types'
 import { WebRtcManager } from './webrtc'
 
@@ -21,7 +21,7 @@ export default function App() {
   const [localUserId, setLocalUserId] = useState<string | null>(null)
   const [participants, setParticipants] = useState<Participant[]>([])
   const [participantCount, setParticipantCount] = useState(0)
-  const [maxUsers, setMaxUsers] = useState(15)
+  const [maxUsers, setMaxUsers] = useState(ROOM_MAX_USERS)
   const [micEnabled, setMicEnabled] = useState(true)
   const [deafened, setDeafened] = useState(false)
   const [noiseSuppression, setNoiseSuppression] = useState(true)
@@ -146,7 +146,7 @@ export default function App() {
               ]
         setParticipants(list)
         setParticipantCount(message.participantCount ?? list.length)
-        setMaxUsers(message.maxUsers ?? 15)
+        setMaxUsers(message.maxUsers ?? ROOM_MAX_USERS)
         setScreenSharerId(message.screenSharerId ?? null)
         setChannelName(message.channelName ?? 'sala-geral')
         setPhase('room')
@@ -187,14 +187,14 @@ export default function App() {
           return [...prev, message.participant!]
         })
         setParticipantCount(message.participantCount ?? 0)
-        setMaxUsers(message.maxUsers ?? 15)
+        setMaxUsers(message.maxUsers ?? ROOM_MAX_USERS)
         break
       }
       case 'USER_LEFT': {
         if (!message.userId) break
         setParticipants((prev) => prev.filter((p) => p.userId !== message.userId))
         setParticipantCount(message.participantCount ?? 0)
-        setMaxUsers(message.maxUsers ?? 15)
+        setMaxUsers(message.maxUsers ?? ROOM_MAX_USERS)
         if (message.screenSharerId !== undefined) {
           setScreenSharerId(message.screenSharerId ?? null)
         }
