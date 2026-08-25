@@ -14,6 +14,10 @@ services:
       TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
       WS_HEARTBEAT_INTERVAL_MS: ${WS_HEARTBEAT_INTERVAL_MS:-15000}
       WS_HEARTBEAT_TIMEOUT_MS: ${WS_HEARTBEAT_TIMEOUT_MS:-45000}
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-devsecret-change-me}
+      LIVEKIT_ROOM: ${LIVEKIT_ROOM:-discordia}
     expose:
       - "8080"
     networks:
@@ -56,6 +60,22 @@ services:
       - "--external-ip=${TURN_EXTERNAL_IP:-}"
       - "--user=${TURN_USERNAME:-turnuser}:${TURN_CREDENTIAL:-turnpass}"
       - "--realm=${TURN_REALM:-mini-voice.local}"
+
+  livekit:
+    image: livekit/livekit-server:v1.9.1
+    container_name: mini-voice-livekit
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-devsecret-change-me}"
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    networks:
+      - mini-voice
 
 networks:
   mini-voice:

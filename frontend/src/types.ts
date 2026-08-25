@@ -56,4 +56,6 @@ export interface SignalMessage {
   avatarUrl?: string | null
   participants?: Participant[]
   participant?: Participant
+  livekitUrl?: string
+  livekitToken?: string
 }

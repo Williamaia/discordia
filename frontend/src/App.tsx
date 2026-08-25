@@ -156,7 +156,13 @@ export default function App() {
           const iceServers = await fetchIceConfig()
           const manager = webrtcRef.current
           if (!manager) return
-          await manager.init(iceServers, me)
+          await manager.init(
+            iceServers,
+            me,
+            message.livekitUrl && message.livekitToken
+              ? { url: message.livekitUrl, token: message.livekitToken }
+              : null,
+          )
 
           const hasMic = manager.hasMicrophone()
           setMicAvailable(hasMic)
@@ -168,9 +174,11 @@ export default function App() {
             )
           }
 
-          for (const p of message.participants ?? []) {
-            if (p.userId !== me) {
-              await manager.connectToPeer(p.userId, true)
+          if (!manager.usesSfu()) {
+            for (const p of message.participants ?? []) {
+              if (p.userId !== me) {
+                await manager.connectToPeer(p.userId, true)
+              }
             }
           }
         } catch (e) {

@@ -25,6 +25,12 @@ mini-voice:
   websocket:
     heartbeat-interval-ms: ${WS_HEARTBEAT_INTERVAL_MS:10000}
     heartbeat-timeout-ms: ${WS_HEARTBEAT_TIMEOUT_MS:120000}
+  livekit:
+    url: ${LIVEKIT_URL:}
+    api-key: ${LIVEKIT_API_KEY:}
+    api-secret: ${LIVEKIT_API_SECRET:}
+    room: ${LIVEKIT_ROOM:discordia}
+    token-ttl-seconds: ${LIVEKIT_TOKEN_TTL_SECONDS:21600}
 
 logging:
   level:
