@@ -2,7 +2,12 @@ import type { SignalMessage } from './types'
 import type { SignalingClient } from './signaling'
 import { getProcessedMicrophoneStream } from './audioConstraints'
 import { getDesktop, isDesktopApp } from './desktop'
-import { getScreenQuality, type ScreenQualityId, type ScreenQualityPreset } from './screenQuality'
+import {
+  getScreenQuality,
+  screenShareSendParams,
+  type ScreenQualityId,
+  type ScreenQualityPreset,
+} from './screenQuality'
 import {
   createCaptureController,
   describeCaptureAudioTrack,
@@ -12,7 +17,6 @@ import {
   logCapture,
   logCaptureError,
   logWebrtc,
-  scaleResolutionDownBy,
   startCaptureWatchdog,
 } from './screenCapture'
 
@@ -302,8 +306,36 @@ export class WebRtcManager {
       }
     }
 
+    this.preferHardwareVideoCodecs(pc)
+    if (this.screenStream) {
+      void this.refreshAllScreenEncoding()
+    }
+
     if (initiator) {
       await this.createAndSendOffer(remoteUserId, pc)
+    }
+  }
+
+  /**
+   * H.264 is the one Chromium can hand to the GPU (NVENC/QuickSync). VP8 is
+   * software, and a mesh of 1080p shares will stall the game if each peer
+   * encodes in software.
+   */
+  private preferHardwareVideoCodecs(pc: RTCPeerConnection): void {
+    try {
+      const caps = RTCRtpSender.getCapabilities?.('video')
+      if (!caps?.codecs.length) return
+      const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264')
+      if (h264.length === 0) return
+      const others = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== 'video/h264')
+      const ordered = [...h264, ...others]
+      for (const transceiver of pc.getTransceivers()) {
+        const kind = transceiver.sender.track?.kind ?? transceiver.receiver.track?.kind
+        if (kind !== 'video') continue
+        transceiver.setCodecPreferences(ordered)
+      }
+    } catch {
+      // Codec order is best-effort; VP8 still works, just heavier.
     }
   }
 
@@ -359,6 +391,7 @@ export class WebRtcManager {
 
   private async createAndSendOffer(remoteUserId: string, pc: RTCPeerConnection): Promise<void> {
     try {
+      this.preferHardwareVideoCodecs(pc)
       this.makingOffer.add(remoteUserId)
       const offer = await pc.createOffer()
       await pc.setLocalDescription(offer)
@@ -417,6 +450,7 @@ export class WebRtcManager {
     }
     this.ignoreOffer.delete(remoteUserId)
 
+    this.preferHardwareVideoCodecs(pc)
     await pc.setRemoteDescription({ type: 'offer', sdp })
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
@@ -537,7 +571,7 @@ export class WebRtcManager {
       throw new Error('Nenhuma faixa de vídeo no compartilhamento.')
     }
 
-    videoTrack.contentHint = 'detail'
+    videoTrack.contentHint = 'motion'
     const desc = describeCaptureTrack(videoTrack)
     logCapture('aplicação selecionada', desc)
     if (desc.displaySurface === 'monitor') {
@@ -654,6 +688,8 @@ export class WebRtcManager {
       }
     }
 
+    await this.refreshAllScreenEncoding()
+
     for (const remoteUserId of peersNeedingOffer) {
       const pc = this.peers.get(remoteUserId)
       if (pc) {
@@ -763,6 +799,33 @@ export class WebRtcManager {
     }
   }
 
+  /**
+   * Re-balance every outbound screen encoder when someone joins or leaves.
+   * Each peer connection encodes the share on its own, so 4 viewers without
+   * this step is four full-rate 1080p encodes on the machine that is also
+   * playing the game.
+   */
+  private async refreshAllScreenEncoding(): Promise<void> {
+    const videoTrack = this.screenStream?.getVideoTracks()[0]
+    if (!videoTrack) return
+    const preset = getScreenQuality(this.activeQualityId)
+    const viewers = this.screenVideoSenders.size
+    const send = screenShareSendParams(videoTrack.getSettings(), preset, viewers)
+    logWebrtc('ajustando encoding da malha', { viewers, ...send })
+    try {
+      await videoTrack.applyConstraints({
+        frameRate: { ideal: send.maxFramerate, max: send.maxFramerate },
+      })
+    } catch {
+      // Frame-rate cap is best-effort.
+    }
+    for (const [remoteUserId, sender] of this.screenVideoSenders) {
+      const pc = this.peers.get(remoteUserId)
+      if (!pc || !pc.getSenders().includes(sender)) continue
+      await this.applyVideoEncoding(sender, videoTrack, preset)
+    }
+  }
+
   private async applyVideoEncoding(
     sender: RTCRtpSender,
     track: MediaStreamTrack,
@@ -773,15 +836,20 @@ export class WebRtcManager {
       if (!params.encodings || params.encodings.length === 0) {
         params.encodings = [{}]
       }
-      const scale = scaleResolutionDownBy(track, preset)
-      params.encodings[0].maxBitrate = preset.maxBitrate
-      params.encodings[0].maxFramerate = preset.frameRate
-      params.encodings[0].scaleResolutionDownBy = scale
+      const send = screenShareSendParams(
+        track.getSettings(),
+        preset,
+        this.screenVideoSenders.size,
+      )
+      params.degradationPreference = 'maintain-framerate'
+      params.encodings[0].maxBitrate = send.maxBitrate
+      params.encodings[0].maxFramerate = send.maxFramerate
+      params.encodings[0].scaleResolutionDownBy = send.scaleResolutionDownBy
+      params.encodings[0].priority = 'high'
       await sender.setParameters(params)
       logWebrtc('encoding aplicada', {
-        maxBitrate: preset.maxBitrate,
-        maxFramerate: preset.frameRate,
-        scaleResolutionDownBy: scale,
+        ...send,
+        viewers: this.screenVideoSenders.size,
         capture: track.getSettings(),
       })
     } catch {
@@ -868,6 +936,9 @@ export class WebRtcManager {
     this.pendingScreenRenegotiation.delete(remoteUserId)
     this.stopSpeakingWatch(remoteUserId)
     this.onRemoteStreamRemoved(remoteUserId)
+    if (this.screenStream) {
+      void this.refreshAllScreenEncoding()
+    }
   }
 
   private watchSpeaking(userId: string, stream: MediaStream): void {
