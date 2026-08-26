@@ -29,6 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class SignalingHandler extends TextWebSocketHandler {
 
     private static final Logger log = LoggerFactory.getLogger(SignalingHandler.class);
+    private static final Set<String> SOUNDBOARD_IDS = Set.of("strima");
+    private static final Duration SOUNDBOARD_COOLDOWN = Duration.ofMillis(2500);
 
     private final ObjectMapper objectMapper;
     private final RoomService roomService;
@@ -37,6 +39,7 @@ public class SignalingHandler extends TextWebSocketHandler {
     private final MiniVoiceProperties properties;
     private final LiveKitTokenService liveKitTokenService;
     private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, Instant> lastSoundboardAt = new ConcurrentHashMap<>();
 
     public SignalingHandler(
             ObjectMapper objectMapper,
@@ -108,6 +111,7 @@ public class SignalingHandler extends TextWebSocketHandler {
                 case "SCREEN_SHARE_START" -> handleScreenShareStart(session);
                 case "SCREEN_SHARE_STOP" -> handleScreenShareStop(session);
                 case "SET_CHANNEL_NAME" -> handleSetChannelName(session, incoming);
+                case "PLAY_SOUND" -> handlePlaySound(session, incoming);
                 case "PING" -> handlePing(session);
                 default -> {
                     log.warn("Unknown signaling type={} sessionId={}", incoming.getType(), session.getId());
@@ -179,6 +183,8 @@ public class SignalingHandler extends TextWebSocketHandler {
             } catch (IOException e) {
                 log.warn("Failed to delete avatar for userId={}: {}", user.getUserId(), e.getMessage());
             }
+
+            lastSoundboardAt.remove(user.getUserId());
 
             SignalMessage broadcast = SignalMessage.ofType("USER_LEFT");
             broadcast.setUserId(user.getUserId());
@@ -288,6 +294,32 @@ public class SignalingHandler extends TextWebSocketHandler {
         SignalMessage broadcast = SignalMessage.ofType("SCREEN_SHARE_STOPPED");
         broadcast.setUserId(user.get().getUserId());
         broadcast.setScreenSharerId(null);
+        broadcastToAll(broadcast);
+    }
+
+    private void handlePlaySound(WebSocketSession session, SignalMessage incoming) {
+        Optional<RoomUser> user = roomService.findBySession(session);
+        if (user.isEmpty()) {
+            send(session, SignalMessage.error("Entre na sala antes de usar o som."));
+            return;
+        }
+
+        String soundId = incoming.getSoundId();
+        if (soundId == null || !SOUNDBOARD_IDS.contains(soundId)) {
+            send(session, SignalMessage.error("Som inválido."));
+            return;
+        }
+
+        Instant now = Instant.now();
+        Instant last = lastSoundboardAt.get(user.get().getUserId());
+        if (last != null && Duration.between(last, now).compareTo(SOUNDBOARD_COOLDOWN) < 0) {
+            return;
+        }
+        lastSoundboardAt.put(user.get().getUserId(), now);
+
+        SignalMessage broadcast = SignalMessage.ofType("SOUND_PLAYED");
+        broadcast.setUserId(user.get().getUserId());
+        broadcast.setSoundId(soundId);
         broadcastToAll(broadcast);
     }
 

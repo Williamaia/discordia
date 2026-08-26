@@ -10,6 +10,7 @@ import { SourcePicker } from './components/SourcePicker'
 import { SignalingClient, fetchIceConfig, uploadAvatar } from './signaling'
 import { prepareAvatarFile } from './prepareAvatar'
 import { DEFAULT_SCREEN_QUALITY, ROOM_MAX_USERS, type ScreenQualityId } from './screenQuality'
+import { isSoundboardId, playRoomSound, preloadRoomSounds, SOUNDBOARD_COOLDOWN_MS } from './roomSounds'
 import type { Participant, SignalMessage } from './types'
 import { WebRtcManager } from './webrtc'
 
@@ -57,10 +58,16 @@ export default function App() {
 
   const screenQualityRef = useRef<ScreenQualityId>(DEFAULT_SCREEN_QUALITY)
   const sharingScreenRef = useRef(false)
+  const deafenedRef = useRef(false)
+  const lastSoundboardAtRef = useRef(0)
 
   useEffect(() => {
     sharingScreenRef.current = sharingScreen
   }, [sharingScreen])
+
+  useEffect(() => {
+    deafenedRef.current = deafened
+  }, [deafened])
 
   useEffect(() => {
     phaseRef.current = phase
@@ -122,6 +129,11 @@ export default function App() {
     setPhase('join')
   }, [cleanup])
 
+  const playCue = (id: 'join' | 'leave' | 'shareStart' | 'shareStop' | 'strima') => {
+    if (deafenedRef.current) return
+    playRoomSound(id)
+  }
+
   const handleSignalRef = useRef<(message: SignalMessage) => Promise<void>>(async () => {})
 
   handleSignalRef.current = async (message: SignalMessage) => {
@@ -151,6 +163,7 @@ export default function App() {
         setChannelName(message.channelName ?? 'sala-geral')
         setPhase('room')
         setError(null)
+        preloadRoomSounds()
 
         try {
           const iceServers = await fetchIceConfig()
@@ -181,6 +194,7 @@ export default function App() {
               }
             }
           }
+          playCue('join')
         } catch (e) {
           console.error(e)
           setError(e instanceof Error ? e.message : 'Falha ao iniciar mídia.')
@@ -190,12 +204,14 @@ export default function App() {
       }
       case 'USER_JOINED': {
         if (!message.participant) break
+        const incoming = message.participant
         setParticipants((prev) => {
-          if (prev.some((p) => p.userId === message.participant!.userId)) return prev
-          return [...prev, message.participant!]
+          if (prev.some((p) => p.userId === incoming.userId)) return prev
+          return [...prev, incoming]
         })
         setParticipantCount(message.participantCount ?? 0)
         setMaxUsers(message.maxUsers ?? ROOM_MAX_USERS)
+        playCue('join')
         break
       }
       case 'USER_LEFT': {
@@ -212,6 +228,9 @@ export default function App() {
           next.delete(message.userId!)
           return next
         })
+        if (message.userId !== localUserIdRef.current) {
+          playCue('leave')
+        }
         break
       }
       case 'OFFER':
@@ -255,6 +274,7 @@ export default function App() {
           // over the connection and the stage has to be filled from what we hold.
           webrtc?.redeliverRemoteScreen(id)
         }
+        playCue('shareStart')
         break
       }
       case 'SCREEN_SHARE_STOPPED': {
@@ -263,6 +283,15 @@ export default function App() {
         setCaptureNeedsReselect(false)
         setParticipants((prev) => prev.map((p) => ({ ...p, sharingScreen: false })))
         setScreenStream(null)
+        if (phaseRef.current === 'room') {
+          playCue('shareStop')
+        }
+        break
+      }
+      case 'SOUND_PLAYED': {
+        if (isSoundboardId(message.soundId)) {
+          playCue(message.soundId)
+        }
         break
       }
       case 'ERROR': {
@@ -794,6 +823,12 @@ export default function App() {
         onShareVolumeChange={setShareVolume}
         onFullscreen={() => void requestStageFullscreen()}
         onLeave={() => void leaveRoom()}
+        onPlayStrima={() => {
+          const now = Date.now()
+          if (now - lastSoundboardAtRef.current < SOUNDBOARD_COOLDOWN_MS) return
+          lastSoundboardAtRef.current = now
+          signalingRef.current?.send({ type: 'PLAY_SOUND', soundId: 'strima' })
+        }}
       />
 
       {pickerOpen && (

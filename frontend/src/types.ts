@@ -34,6 +34,8 @@ export type SignalType =
   | 'SET_CHANNEL_NAME'
   | 'CHANNEL_NAME_UPDATED'
   | 'AVATAR_UPDATED'
+  | 'PLAY_SOUND'
+  | 'SOUND_PLAYED'
   | 'PING'
   | 'PONG'
   | 'ERROR'
@@ -58,4 +60,5 @@ export interface SignalMessage {
   participant?: Participant
   livekitUrl?: string
   livekitToken?: string
+  soundId?: string
 }

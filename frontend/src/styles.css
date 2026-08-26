@@ -892,6 +892,14 @@ select {
   color: #fff;
 }
 
+.dock-strima {
+  color: #f0c14b;
+}
+
+.dock-strima:hover {
+  color: #ffd76a;
+}
+
 .dock-quality-pill {
   height: 44px;
   min-width: 4.75rem;

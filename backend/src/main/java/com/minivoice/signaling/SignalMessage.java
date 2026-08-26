@@ -27,6 +27,7 @@ public class SignalMessage {
     private ParticipantDto participant;
     private String livekitUrl;
     private String livekitToken;
+    private String soundId;
 
     public String getType() {
         return type;
@@ -178,6 +179,14 @@ public class SignalMessage {
 
     public void setLivekitToken(String livekitToken) {
         this.livekitToken = livekitToken;
+    }
+
+    public String getSoundId() {
+        return soundId;
+    }
+
+    public void setSoundId(String soundId) {
+        this.soundId = soundId;
     }
 
     public static SignalMessage ofType(String type) {
