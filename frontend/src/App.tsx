@@ -124,6 +124,9 @@ export default function App() {
   }, [])
 
   const leaveRoom = useCallback(async () => {
+    if (phaseRef.current === 'room' && !deafenedRef.current) {
+      playRoomSound('leave')
+    }
     signalingRef.current?.send({ type: 'LEAVE' })
     await cleanup()
     setPhase('join')
@@ -164,6 +167,7 @@ export default function App() {
         setPhase('room')
         setError(null)
         preloadRoomSounds()
+        playCue('join')
 
         try {
           const iceServers = await fetchIceConfig()
@@ -194,7 +198,6 @@ export default function App() {
               }
             }
           }
-          playCue('join')
         } catch (e) {
           console.error(e)
           setError(e instanceof Error ? e.message : 'Falha ao iniciar mídia.')
@@ -205,32 +208,35 @@ export default function App() {
       case 'USER_JOINED': {
         if (!message.participant) break
         const incoming = message.participant
+        let added = false
         setParticipants((prev) => {
           if (prev.some((p) => p.userId === incoming.userId)) return prev
+          added = true
           return [...prev, incoming]
         })
         setParticipantCount(message.participantCount ?? 0)
         setMaxUsers(message.maxUsers ?? ROOM_MAX_USERS)
-        playCue('join')
+        if (added) playCue('join')
         break
       }
       case 'USER_LEFT': {
         if (!message.userId) break
-        setParticipants((prev) => prev.filter((p) => p.userId !== message.userId))
+        const leftUserId = message.userId
+        if (leftUserId !== localUserIdRef.current) {
+          playCue('leave')
+        }
+        setParticipants((prev) => prev.filter((p) => p.userId !== leftUserId))
         setParticipantCount(message.participantCount ?? 0)
         setMaxUsers(message.maxUsers ?? ROOM_MAX_USERS)
         if (message.screenSharerId !== undefined) {
           setScreenSharerId(message.screenSharerId ?? null)
         }
-        webrtc?.removePeer(message.userId)
+        webrtc?.removePeer(leftUserId)
         setRemoteStreams((prev) => {
           const next = new Map(prev)
-          next.delete(message.userId!)
+          next.delete(leftUserId)
           return next
         })
-        if (message.userId !== localUserIdRef.current) {
-          playCue('leave')
-        }
         break
       }
       case 'OFFER':
@@ -321,6 +327,7 @@ export default function App() {
     setError(null)
     setPhase('connecting')
     localDisplayNameRef.current = name.trim() || 'Você'
+    preloadRoomSounds()
 
     const client = new SignalingClient({
       onOpen: () => {

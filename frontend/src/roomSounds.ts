@@ -18,18 +18,28 @@ const SOUND_URLS: Record<RoomSoundId, string> = {
 /** Notification SFX stay audible even when the voice slider is low. */
 const SOUND_VOLUME = 0.55
 
+const cache = new Map<RoomSoundId, HTMLAudioElement>()
+
 export function playRoomSound(id: RoomSoundId): void {
-  const audio = new Audio(SOUND_URLS[id])
+  const url = SOUND_URLS[id]
+  const master = cache.get(id)
+  const audio =
+    master && typeof master.cloneNode === 'function'
+      ? (master.cloneNode(true) as HTMLAudioElement)
+      : new Audio(url)
   audio.volume = SOUND_VOLUME
+  if (!audio.src) audio.src = url
   void audio.play().catch(() => {
     // Autoplay can fail before the join click; that gesture covers later plays.
   })
 }
 
 export function preloadRoomSounds(): void {
-  for (const url of Object.values(SOUND_URLS)) {
-    const audio = new Audio()
+  for (const [id, url] of Object.entries(SOUND_URLS) as [RoomSoundId, string][]) {
+    if (cache.has(id)) continue
+    const audio = new Audio(url)
     audio.preload = 'auto'
-    audio.src = url
+    audio.load?.()
+    cache.set(id, audio)
   }
 }

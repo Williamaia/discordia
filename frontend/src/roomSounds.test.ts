@@ -19,7 +19,13 @@ describe('roomSounds', () => {
   })
 
   it('preloads every room clip', () => {
-    const AudioMock = vi.fn().mockImplementation(() => ({ play: vi.fn(), volume: 1, preload: '', src: '' }))
+    const AudioMock = vi.fn().mockImplementation(() => ({
+      play: vi.fn().mockResolvedValue(undefined),
+      volume: 1,
+      preload: '',
+      src: '',
+      load: vi.fn(),
+    }))
     vi.stubGlobal('Audio', AudioMock)
 
     preloadRoomSounds()
