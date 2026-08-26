@@ -5,7 +5,7 @@ import {
   type ScreenQualityId,
 } from '../screenQuality'
 import {
-  IconCurrency,
+  IconCifra,
   IconDeaf,
   IconDeafOff,
   IconExpand,
@@ -160,7 +160,7 @@ export function VoiceDock({
           aria-label="Strima aí vei"
           data-testid="strima-button"
         >
-          <IconCurrency size={18} />
+          <IconCifra size={18} />
         </button>
         <label className="dock-quality-pill" title="Entrada de áudio (microfone)">
           <select

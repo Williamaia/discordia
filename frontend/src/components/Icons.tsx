@@ -250,15 +250,18 @@ export function IconNoiseOff({ size = 18, className }: IconProps) {
   )
 }
 
-export function IconCurrency({ size = 20, className }: IconProps) {
+export function IconCifra({ size = 20, className }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} aria-hidden>
-      <path d="M12 3v18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
+      <circle cx="6.5" cy="18" r="2.75" />
+      <circle cx="17.5" cy="15.5" r="2.75" />
       <path
-        d="M16.2 7.2C16.2 5.4 14.4 4 12 4S7.8 5.4 7.8 7.2 9.4 10.4 12 11.2s4.2 1.6 4.2 3.6S14.4 18.4 12 18.4 7.8 17 7.8 15.2"
+        d="M9.25 18V6.2l11.5-2.2V15.5"
+        fill="none"
         stroke="currentColor"
         strokeWidth="2"
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
     </svg>
   )
