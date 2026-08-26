@@ -5,6 +5,7 @@ import {
   type ScreenQualityId,
 } from '../screenQuality'
 import {
+  IconCurrency,
   IconDeaf,
   IconDeafOff,
   IconExpand,
@@ -41,6 +42,7 @@ interface VoiceDockProps {
   onShareVolumeChange: (volume: number) => void
   onFullscreen: () => void
   onLeave: () => void
+  onPlayStrima: () => void
 }
 
 export function VoiceDock({
@@ -66,6 +68,7 @@ export function VoiceDock({
   onShareVolumeChange,
   onFullscreen,
   onLeave,
+  onPlayStrima,
 }: VoiceDockProps) {
   const quality = getScreenQuality(screenQuality)
 
@@ -148,6 +151,16 @@ export function VoiceDock({
           data-testid="fullscreen-dock-button"
         >
           <IconExpand size={18} />
+        </button>
+        <button
+          type="button"
+          className="dock-round dock-strima"
+          onClick={onPlayStrima}
+          title="Strima aí vei"
+          aria-label="Strima aí vei"
+          data-testid="strima-button"
+        >
+          <IconCurrency size={18} />
         </button>
         <label className="dock-quality-pill" title="Entrada de áudio (microfone)">
           <select

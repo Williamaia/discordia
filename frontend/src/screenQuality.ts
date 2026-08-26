@@ -1,4 +1,4 @@
-export type ScreenQualityId = '720p' | '1080p' | '1440p' | '4k'
+export type ScreenQualityId = '720p' | '1080p'
 
 export interface ScreenQualityPreset {
   id: ScreenQualityId
@@ -13,8 +13,6 @@ export interface ScreenQualityPreset {
 export const SCREEN_QUALITY_PRESETS: ScreenQualityPreset[] = [
   { id: '720p', label: '720p', width: 1280, height: 720, frameRate: 30, maxBitrate: 1_800_000 },
   { id: '1080p', label: '1080p', width: 1920, height: 1080, frameRate: 30, maxBitrate: 3_500_000 },
-  { id: '1440p', label: '1440p', width: 2560, height: 1440, frameRate: 30, maxBitrate: 5_000_000 },
-  { id: '4k', label: '4K', width: 3840, height: 2160, frameRate: 30, maxBitrate: 8_000_000 },
 ]
 
 /**

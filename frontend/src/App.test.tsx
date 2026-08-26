@@ -81,6 +81,7 @@ describe('VoiceDock', () => {
     onShareVolumeChange: () => {},
     onFullscreen: () => {},
     onLeave: () => {},
+    onPlayStrima: () => {},
   }
 
   it('exposes mic, screen and leave actions', async () => {
@@ -89,6 +90,7 @@ describe('VoiceDock', () => {
     const onToggleScreen = vi.fn()
     const onLeave = vi.fn()
     const onScreenQualityChange = vi.fn()
+    const onPlayStrima = vi.fn()
 
     render(
       <VoiceDock
@@ -97,20 +99,25 @@ describe('VoiceDock', () => {
         onToggleMic={onToggleMic}
         onToggleScreen={onToggleScreen}
         onLeave={onLeave}
+        onPlayStrima={onPlayStrima}
       />,
     )
 
     expect(screen.getByTestId('quality-select')).toHaveValue('1080p')
-    await user.selectOptions(screen.getByTestId('quality-select'), '4k')
-    expect(onScreenQualityChange).toHaveBeenCalledWith('4k')
+    expect(screen.queryByRole('option', { name: '4K' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '1440p' })).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByTestId('quality-select'), '720p')
+    expect(onScreenQualityChange).toHaveBeenCalledWith('720p')
 
     await user.click(screen.getByTestId('mic-button'))
     await user.click(screen.getByTestId('screen-button'))
     await user.click(screen.getByTestId('leave-button'))
+    await user.click(screen.getByTestId('strima-button'))
 
     expect(onToggleMic).toHaveBeenCalled()
     expect(onToggleScreen).toHaveBeenCalled()
     expect(onLeave).toHaveBeenCalled()
+    expect(onPlayStrima).toHaveBeenCalled()
   })
 
   it('disables quality select while sharing', () => {
