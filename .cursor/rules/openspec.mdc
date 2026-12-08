@@ -1,0 +1,14 @@
+---
+description: Exige change OpenSpec (proposal + specs) antes de alterar código de produto
+alwaysApply: true
+---
+
+# OpenSpec primeiro
+
+Não implemente nem altere código de produto sem um change OpenSpec cobrindo o trabalho.
+
+1. Se o pedido muda comportamento, UI, API, mídia ou deploy: rode o fluxo **propose** (`/openspec-propose` ou skill `openspec-propose`), gere `proposal.md`, deltas em `specs/` e `tasks.md`, e **pare**. Não escreva código na mesma resposta.
+2. Só implemente depois que o usuário pedir para aplicar (`/openspec-apply`, "implementa", "aplica a change").
+3. Exceções: typo em comentário, formatação sem mudança de comportamento, ou este próprio diretório `openspec/` / regras do agente.
+4. Specs atuais: `openspec/specs/`. Changes em voo: `openspec/changes/<nome>/`.
+5. Artefatos OpenSpec em **português**.

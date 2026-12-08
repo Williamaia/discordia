@@ -1,0 +1,28 @@
+schema: spec-driven
+
+context: |
+  Discórdia is a private voice room for at most 15 people, with optional screen share.
+  Production web: https://discordia-discordia.stkhc9.easypanel.host
+  The Windows .exe is an Electron shell that loads that URL; capture and WebRTC live in the frontend.
+  When LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET are set, media goes through a self-hosted LiveKit SFU; otherwise the room falls back to a WebRTC mesh.
+  Write all OpenSpec artifacts in Portuguese.
+  Do not implement product code until an OpenSpec change exists (proposal, specs, tasks) and the user has asked to apply it.
+
+rules:
+  proposal:
+    - State why the change is needed and what is out of scope
+    - Keep proposals under 500 words
+  specs:
+    - Requirements describe observable behavior, not classes or libraries
+    - Every requirement has at least one WHEN/THEN scenario
+  tasks:
+    - Tasks are small, ordered, and verifiable in the running app
+
+operations:
+  apply:
+    guidance:
+      - Implement only after the user explicitly asks to apply or implement the change
+      - Keep test summaries concise
+  archive:
+    guidance:
+      - Summarize the archive outcome before finishing
