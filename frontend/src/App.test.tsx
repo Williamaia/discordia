@@ -36,6 +36,29 @@ describe('JoinForm', () => {
     expect(screen.getByTestId('join-button')).toHaveTextContent('Conectando…')
     expect(screen.getByTestId('join-button')).toBeDisabled()
   })
+
+  it('masks the token until the user reveals it', async () => {
+    const user = userEvent.setup()
+    render(<JoinForm onJoin={() => {}} error={null} connecting={false} />)
+    const input = screen.getByTestId('token-input')
+    expect(input).toHaveAttribute('type', 'password')
+
+    await user.type(input, 'secret-token')
+    expect(input).toHaveValue('secret-token')
+    expect(input).toHaveAttribute('type', 'password')
+
+    await user.click(screen.getByTestId('token-visibility'))
+    expect(input).toHaveAttribute('type', 'text')
+    expect(input).toHaveValue('secret-token')
+
+    await user.click(screen.getByTestId('token-visibility'))
+    expect(input).toHaveAttribute('type', 'password')
+  })
+
+  it('announces the brand as Discórdia', () => {
+    render(<JoinForm onJoin={() => {}} error={null} connecting={false} />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Discórdia' })).toBeInTheDocument()
+  })
 })
 
 describe('ParticipantList', () => {

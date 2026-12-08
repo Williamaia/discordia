@@ -12,6 +12,12 @@ import { prepareAvatarFile } from './prepareAvatar'
 import { DEFAULT_SCREEN_QUALITY, ROOM_MAX_USERS, type ScreenQualityId } from './screenQuality'
 import { isSoundboardId, playRoomSound, preloadRoomSounds, SOUNDBOARD_COOLDOWN_MS } from './roomSounds'
 import type { Participant, SignalMessage } from './types'
+import {
+  FULLSCREEN_FAILED_MESSAGE,
+  messageForShareFailure,
+  messageForShareRecoverFailure,
+  toggleElementFullscreen,
+} from './userFacingErrors'
 import { WebRtcManager } from './webrtc'
 
 type Phase = 'join' | 'connecting' | 'room'
@@ -559,13 +565,7 @@ export default function App() {
       setCaptureNeedsReselect(false)
       setError(null)
     } catch (e) {
-      if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        setError('Seleção cancelada. Clique em “Selecionar jogo novamente” para retomar.')
-      } else if (e instanceof Error) {
-        setError(e.message)
-      } else {
-        setError('Não foi possível retomar a captura.')
-      }
+      setError(messageForShareRecoverFailure(e))
     }
   }
 
@@ -648,15 +648,7 @@ export default function App() {
       setSharingScreen(false)
       setScreenStream(null)
       setCaptureNeedsReselect(false)
-      if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        setError(
-          'Compartilhamento cancelado. Se o jogo não aparecer na lista de janelas, ele minimizou ao sair do fullscreen — use o modo "em janela sem bordas" (borderless) para que ele continue listado.',
-        )
-      } else if (e instanceof Error) {
-        setError(e.message)
-      } else {
-        setError('Não foi possível compartilhar o jogo/aplicativo.')
-      }
+      setError(messageForShareFailure(e))
     }
   }
 
@@ -664,13 +656,9 @@ export default function App() {
     const stage = stageRef.current
     if (!stage) return
     try {
-      if (document.fullscreenElement === stage) {
-        await document.exitFullscreen()
-      } else {
-        await stage.requestFullscreen()
-      }
+      await toggleElementFullscreen(stage)
     } catch {
-      // ignore
+      setError(FULLSCREEN_FAILED_MESSAGE)
     }
   }
 
@@ -777,7 +765,7 @@ export default function App() {
         )}
 
         {error && (
-          <p className="error-banner room-error" role="alert">
+          <p className="error-banner room-error" role="alert" data-testid="room-error">
             {error}
             <button type="button" className="linkish" onClick={() => setError(null)}>
               Fechar
@@ -795,6 +783,7 @@ export default function App() {
               channelName={channelName}
               screenQuality={screenQuality}
               isLive={isLive}
+              onFullscreenError={(message) => setError(message)}
             />
           </div>
 

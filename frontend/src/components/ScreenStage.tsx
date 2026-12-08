@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { ScreenQualityId } from '../screenQuality'
 import { getScreenQuality } from '../screenQuality'
+import { FULLSCREEN_FAILED_MESSAGE, toggleElementFullscreen } from '../userFacingErrors'
 import { IconExpand, IconVoice } from './Icons'
 
 interface ScreenStageProps {
@@ -11,6 +12,7 @@ interface ScreenStageProps {
   screenQuality: ScreenQualityId
   isLive: boolean
   stageRef?: RefObject<HTMLElement | null>
+  onFullscreenError?: (message: string) => void
 }
 
 export function ScreenStage({
@@ -21,6 +23,7 @@ export function ScreenStage({
   screenQuality,
   isLive,
   stageRef: externalRef,
+  onFullscreenError,
 }: ScreenStageProps) {
   const internalRef = useRef<HTMLElement>(null)
   const stageRef = externalRef ?? internalRef
@@ -80,15 +83,11 @@ export function ScreenStage({
     const stage = stageRef.current
     if (!stage) return
     try {
-      if (document.fullscreenElement === stage) {
-        await document.exitFullscreen()
-      } else {
-        await stage.requestFullscreen()
-      }
+      await toggleElementFullscreen(stage)
     } catch {
-      // Browser may block fullscreen
+      onFullscreenError?.(FULLSCREEN_FAILED_MESSAGE)
     }
-  }, [stageRef])
+  }, [stageRef, onFullscreenError])
 
   const hasStream = Boolean(stream)
   const label = sharerName ?? (isLocal ? 'Você' : 'Alguém')
@@ -108,10 +107,16 @@ export function ScreenStage({
           </div>
         </div>
         <div className="stage-badges">
-          <span className="quality-badge" title="Resolução recebida / limite de qualidade">
-            {videoSize ? `${videoSize.width}×${videoSize.height}` : quality.label}{' '}
-            {quality.frameRate}FPS
-          </span>
+          {hasStream && (
+            <span
+              className="quality-badge"
+              data-testid="quality-badge"
+              title="Resolução recebida / limite de qualidade"
+            >
+              {videoSize ? `${videoSize.width}×${videoSize.height}` : quality.label}{' '}
+              {quality.frameRate}FPS
+            </span>
+          )}
           {isLive && <span className="live-badge">AO VIVO</span>}
         </div>
       </header>

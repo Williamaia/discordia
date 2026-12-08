@@ -17,6 +17,7 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
   const [name, setName] = useState(saved?.name ?? '')
   const [token, setToken] = useState(saved?.token ?? '')
   const [remember, setRemember] = useState(saved?.remember ?? true)
+  const [showToken, setShowToken] = useState(false)
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -39,7 +40,7 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
       <form className="join-card" onSubmit={handleSubmit} data-testid="join-form">
         <div className="join-brand">
           <img src="/logo-mark.png" alt="" className="join-logo-mark" />
-          <h1 className="join-wordmark">
+          <h1 className="join-wordmark" aria-label="Discórdia">
             Disc<span className="accent-o">ó</span>rdia
           </h1>
         </div>
@@ -60,17 +61,32 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
           />
         </label>
 
-        <label className="field">
-          <span>Token de acesso</span>
-          <input
-            data-testid="token-input"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            autoComplete="off"
-            placeholder="Cole o token aqui"
-            required
-          />
-        </label>
+        <div className="field">
+          <span id="token-label">Token de acesso</span>
+          <div className="token-field">
+            <input
+              id="join-token"
+              data-testid="token-input"
+              type={showToken ? 'text' : 'password'}
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              autoComplete="off"
+              placeholder="Cole o token aqui"
+              aria-labelledby="token-label"
+              required
+            />
+            <button
+              type="button"
+              className="token-visibility"
+              data-testid="token-visibility"
+              aria-pressed={showToken}
+              aria-label={showToken ? 'Ocultar token' : 'Mostrar token'}
+              onClick={() => setShowToken((visible) => !visible)}
+            >
+              {showToken ? 'Ocultar' : 'Mostrar'}
+            </button>
+          </div>
+        </div>
 
         <label className="remember-row">
           <input

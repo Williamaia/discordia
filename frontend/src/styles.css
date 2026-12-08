@@ -172,6 +172,35 @@ select {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
+.token-field {
+  position: relative;
+}
+
+.token-field input {
+  padding-right: 5.5rem;
+}
+
+.token-visibility {
+  position: absolute;
+  right: 0.35rem;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  padding: 0.35rem 0.45rem;
+}
+
+.token-visibility:hover,
+.token-visibility:focus-visible {
+  color: var(--ink);
+}
+
 .remember-row {
   display: flex;
   align-items: center;

@@ -10,11 +10,9 @@ import {
   type ScreenQualityPreset,
 } from './screenQuality'
 import {
-  createCaptureController,
+  acquireGameDisplayMedia,
   describeCaptureAudioTrack,
   describeCaptureTrack,
-  gameDisplayMediaConstraints,
-  gameDisplayMediaConstraintsFallback,
   logCapture,
   logCaptureError,
   logWebrtc,
@@ -573,36 +571,7 @@ export class WebRtcManager {
   }
 
   private async acquireDisplayMedia(preset: ScreenQualityPreset): Promise<MediaStream> {
-    const controller = createCaptureController()
-    logCapture('captura iniciada — abrindo seletor de aplicativo/janela', {
-      mode: 'getDisplayMedia+window-prefer',
-      quality: `${preset.width}x${preset.height}@${preset.frameRate}`,
-      hasCaptureController: Boolean(controller),
-    })
-
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia(
-        gameDisplayMediaConstraints(preset, controller),
-      )
-      return stream
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'NotAllowedError') {
-        logCaptureError('usuário cancelou ou navegador bloqueou o seletor', e)
-        throw e
-      }
-      logCaptureError('constraints avançadas rejeitadas — tentando fallback janela/vídeo', e)
-      try {
-        return await navigator.mediaDevices.getDisplayMedia(
-          gameDisplayMediaConstraintsFallback(preset, controller),
-        )
-      } catch (e2) {
-        if (e2 instanceof DOMException && e2.name === 'NotAllowedError') {
-          throw e2
-        }
-        logCaptureError('falha ao obter DisplayMedia', e2)
-        throw e2
-      }
-    }
+    return acquireGameDisplayMedia(preset)
   }
 
   private async bindScreenStream(

@@ -3,6 +3,13 @@ export interface AudioInputDevice {
   label: string
 }
 
+const USB_VID_PID_SUFFIX = /\s*\([0-9a-fA-F]{4}:[0-9a-fA-F]{4}\)\s*$/
+
+/** Drops trailing USB VID:PID suffixes the OS appends to device names. */
+export function sanitizeAudioInputLabel(label: string): string {
+  return label.replace(USB_VID_PID_SUFFIX, '').trim()
+}
+
 /**
  * Available microphones. Labels are only populated after mic permission is granted,
  * so callers should refresh this list once a stream has been acquired.
@@ -15,7 +22,7 @@ export async function listAudioInputs(): Promise<AudioInputDevice[]> {
       .filter((d) => d.kind === 'audioinput')
       .map((d, index) => ({
         deviceId: d.deviceId,
-        label: d.label || `Entrada ${index + 1}`,
+        label: sanitizeAudioInputLabel(d.label) || `Entrada ${index + 1}`,
       }))
   } catch {
     return []

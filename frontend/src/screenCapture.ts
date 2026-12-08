@@ -146,6 +146,45 @@ export function createCaptureController(): CaptureController | null {
   }
 }
 
+/**
+ * Opens the display picker. Each getDisplayMedia call gets a fresh CaptureController:
+ * Chromium rejects reusing the same controller across two invocations.
+ */
+export async function acquireGameDisplayMedia(
+  preset: ScreenQualityPreset,
+): Promise<MediaStream> {
+  const firstController = createCaptureController()
+  logCapture('captura iniciada — abrindo seletor de aplicativo/janela', {
+    mode: 'getDisplayMedia+window-prefer',
+    quality: `${preset.width}x${preset.height}@${preset.frameRate}`,
+    hasCaptureController: Boolean(firstController),
+  })
+
+  try {
+    return await navigator.mediaDevices.getDisplayMedia(
+      gameDisplayMediaConstraints(preset, firstController),
+    )
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'NotAllowedError') {
+      logCaptureError('usuário cancelou ou navegador bloqueou o seletor', e)
+      throw e
+    }
+    logCaptureError('constraints avançadas rejeitadas — tentando fallback janela/vídeo', e)
+    const fallbackController = createCaptureController()
+    try {
+      return await navigator.mediaDevices.getDisplayMedia(
+        gameDisplayMediaConstraintsFallback(preset, fallbackController),
+      )
+    } catch (e2) {
+      if (e2 instanceof DOMException && e2.name === 'NotAllowedError') {
+        throw e2
+      }
+      logCaptureError('falha ao obter DisplayMedia', e2)
+      throw e2
+    }
+  }
+}
+
 export function describeCaptureTrack(track: MediaStreamTrack): Record<string, unknown> {
   const settings = track.getSettings() as MediaTrackSettings & {
     displaySurface?: string
