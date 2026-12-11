@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { JoinForm } from './components/JoinForm'
-import { Sidebar, type RoomView } from './components/Sidebar/Sidebar'
+import { Sidebar } from './components/Sidebar/Sidebar'
 import { StreamPreview } from './components/StreamPreview/StreamPreview'
 import { Participants } from './components/Participants/Participants'
 import { StreamControls } from './components/StreamControls/StreamControls'
@@ -22,7 +22,6 @@ type Phase = 'join' | 'connecting' | 'room'
 
 export default function App() {
   const [phase, setPhase] = useState<Phase>('join')
-  const [view, setView] = useState<RoomView>('stream')
   const [error, setError] = useState<string | null>(null)
   const [localUserId, setLocalUserId] = useState<string | null>(null)
   const [participants, setParticipants] = useState<Participant[]>([])
@@ -74,7 +73,6 @@ export default function App() {
     setSharingScreen(false)
     setScreenSharerId(null)
     setChannelName('vybe-sala')
-    setView('stream')
     if (channelNameTimer.current) {
       window.clearTimeout(channelNameTimer.current)
       channelNameTimer.current = null
@@ -458,12 +456,7 @@ export default function App() {
 
   return (
     <div className="app-shell" data-testid="room-view">
-      <Sidebar
-        active={view}
-        connected
-        onSelect={setView}
-        onLeave={() => void leaveRoom()}
-      />
+      <Sidebar connected />
 
       <div className="workspace">
         {detectedGame && !sharingScreen && (
@@ -508,7 +501,7 @@ export default function App() {
         )}
 
         <div className="workspace-main">
-          <div className={view === 'stream' ? 'stage-column' : 'stage-column is-hidden'} aria-hidden={view !== 'stream'}>
+          <div className="stage-column">
             <StreamPreview
               stageRef={stageRef}
               stream={screenStream}
@@ -518,13 +511,11 @@ export default function App() {
             />
           </div>
 
-          {view === 'participants' && (
-            <Participants
-              participants={participants}
-              localUserId={localUserId}
-              onAvatarPick={(userId, file) => void handleAvatarPick(userId, file)}
-            />
-          )}
+          <Participants
+            participants={participants}
+            localUserId={localUserId}
+            onAvatarPick={(userId, file) => void handleAvatarPick(userId, file)}
+          />
         </div>
 
         <StreamControls
@@ -533,6 +524,7 @@ export default function App() {
           onRoomNameChange={handleChannelNameChange}
           onToggleShare={() => void toggleScreen()}
           onFullscreen={() => void requestStageFullscreen()}
+          onLeave={() => void leaveRoom()}
         />
       </div>
 

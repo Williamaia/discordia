@@ -31,7 +31,7 @@ export function Participants({ participants, localUserId, onAvatarPick }: Partic
   return (
     <section className="participants-panel" data-testid="participants-panel">
       <header className="participants-header">
-        <h2>Participantes ({participants.length})</h2>
+        <h2>Na sala ({participants.length})</h2>
       </header>
       <ul className="participant-list" data-testid="participant-list">
         {participants.map((p) => {

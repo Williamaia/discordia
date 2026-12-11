@@ -29,3 +29,15 @@ Quando um participante sai ou perde a conexão, o sistema SHALL remover essa pes
 #### Scenario: Participante desconecta
 - **WHEN** um participante envia saída ou fecha a conexão
 - **THEN** os demais recebem o aviso de saída e a contagem de vagas diminui
+
+### Requirement: Seletor de tema na entrada
+A tela de entrada SHALL mostrar as cinco paletas (Roxo e verde, Azul e gelo, Preto e vermelho, Rosa e amarelo, Verde e preto) junto de nome, token e Entrar. Escolher um tema SHALL aplicar as cores imediatamente, ainda no login, sem precisar entrar na sala.
+
+#### Scenario: Abrir a entrada
+- **WHEN** o usuário vê o formulário de join
+- **THEN** há marca, nome, token, seletor das cinco paletas e Entrar
+
+#### Scenario: Escolher no login
+- **WHEN** o usuário seleciona um tema na entrada
+- **THEN** o chrome da tela de login passa a usar esse tema na hora
+

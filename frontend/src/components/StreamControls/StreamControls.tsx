@@ -1,4 +1,4 @@
-import { IconExpand, IconScreen, IconScreenOff } from '../Icons'
+import { IconExpand, IconPhoneHangup, IconScreen, IconScreenOff } from '../Icons'
 
 interface StreamControlsProps {
   roomName: string
@@ -6,6 +6,7 @@ interface StreamControlsProps {
   onRoomNameChange: (name: string) => void
   onToggleShare: () => void
   onFullscreen: () => void
+  onLeave: () => void
 }
 
 export function StreamControls({
@@ -14,6 +15,7 @@ export function StreamControls({
   onRoomNameChange,
   onToggleShare,
   onFullscreen,
+  onLeave,
 }: StreamControlsProps) {
   return (
     <footer className="stream-controls" data-testid="controls">
@@ -46,6 +48,16 @@ export function StreamControls({
         >
           {sharing ? <IconScreenOff size={16} /> : <IconScreen size={16} />}
           {sharing ? 'Parar' : 'Iniciar'}
+        </button>
+        <button
+          type="button"
+          className="leave-btn"
+          data-testid="leave-button"
+          title="Sair da sala"
+          aria-label="Sair da sala"
+          onClick={onLeave}
+        >
+          <IconPhoneHangup size={18} />
         </button>
       </div>
     </footer>

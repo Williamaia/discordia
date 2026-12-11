@@ -12,7 +12,7 @@ describe('VYBE tokens', () => {
     expect(css).toContain('--vybe-black: #080610')
     expect(css).toContain('--vybe-black-2: #110b20')
     expect(css).toContain('--vybe-purple: #8500ff')
-    expect(css).toContain('--vybe-neon: #b44cff')
+    expect(css).toContain('--vybe-neon: #b8ff00')
     expect(css).toContain('--vybe-lime: #b8ff00')
     expect(css).toContain('--vybe-white: #ffffff')
     expect(css).toContain('--vybe-gray: #9994ad')
@@ -40,6 +40,31 @@ describe('VYBE tokens', () => {
     expect(styles).not.toMatch(/\.stream-controls\s*\{[^}]*space-between/)
     expect(styles).toMatch(/\.stage-card\s*\{[^}]*height:\s*auto/)
     expect(styles).toMatch(/\.stage-card\s*\{[^}]*max-height:\s*100%/)
+  })
+
+  it('places members beside the stage and under it on a narrow window', () => {
+    expect(styles).toMatch(/\.workspace-main\s*\{[^}]*220px/)
+    expect(styles).not.toContain('stage-column.is-hidden')
+    expect(styles).toContain('@media (max-width: 900px)')
+    expect(styles).toMatch(/\.participants-panel\s*\{[^}]*width:\s*100%/)
+  })
+
+  it('defines five named theme palettes', () => {
+    expect(css).toContain("[data-theme='violet-green']")
+    expect(css).toContain("[data-theme='blue-ice']")
+    expect(css).toContain("[data-theme='black-red']")
+    expect(css).toContain("[data-theme='pink-yellow']")
+    expect(css).toContain("[data-theme='green-black']")
+    expect(css).toContain('#8500ff')
+    expect(css).toContain('#b8ff00')
+    expect(css).toContain('#2f6bff')
+    expect(css).toContain('#d7f3ff')
+    expect(css).toContain('#141414')
+    expect(css).toContain('#f52d58')
+    expect(css).toContain('#ff4f9a')
+    expect(css).toContain('#ffe14a')
+    expect(css).toContain('#1ed760')
+    expect(css).toContain('#080610')
   })
 
   it('keeps VYBE lettering compact on the join card', () => {

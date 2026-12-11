@@ -1,8 +1,9 @@
-:root {
+:root,
+[data-theme='violet-green'] {
   --vybe-black: #080610;
   --vybe-black-2: #110b20;
   --vybe-purple: #8500ff;
-  --vybe-neon: #b44cff;
+  --vybe-neon: #b8ff00;
   --vybe-lime: #b8ff00;
   --vybe-white: #ffffff;
   --vybe-gray: #9994ad;
@@ -17,8 +18,49 @@
   --space-3: 12px;
   --space-4: 16px;
   --motion: 150ms;
-  --glow: 0 0 10px rgba(133, 0, 255, 0.28);
-  --glow-lime: 0 0 8px rgba(184, 255, 0, 0.22);
+  --glow: 0 0 10px color-mix(in srgb, var(--vybe-purple) 28%, transparent);
+  --glow-lime: 0 0 8px color-mix(in srgb, var(--vybe-lime) 22%, transparent);
+}
+
+[data-theme='blue-ice'] {
+  --vybe-black: #050810;
+  --vybe-black-2: #0a1220;
+  --vybe-purple: #2f6bff;
+  --vybe-neon: #d7f3ff;
+  --vybe-lime: #d7f3ff;
+  --vybe-gray: #8aa0b8;
+  --glow: 0 0 10px color-mix(in srgb, var(--vybe-purple) 28%, transparent);
+}
+
+[data-theme='black-red'] {
+  --vybe-black: #080808;
+  --vybe-black-2: #141414;
+  --vybe-purple: #f52d58;
+  --vybe-neon: #f52d58;
+  --vybe-lime: #f52d58;
+  --vybe-gray: #9a9a9a;
+  --vybe-stop: #f52d58;
+  --glow: 0 0 10px color-mix(in srgb, var(--vybe-stop) 28%, transparent);
+}
+
+[data-theme='pink-yellow'] {
+  --vybe-black: #10060c;
+  --vybe-black-2: #1c0c14;
+  --vybe-purple: #ff4f9a;
+  --vybe-neon: #ffe14a;
+  --vybe-lime: #ffe14a;
+  --vybe-gray: #b89aa6;
+  --glow: 0 0 10px color-mix(in srgb, var(--vybe-purple) 28%, transparent);
+}
+
+[data-theme='green-black'] {
+  --vybe-black: #080610;
+  --vybe-black-2: #0c140e;
+  --vybe-purple: #1ed760;
+  --vybe-neon: #1ed760;
+  --vybe-lime: #1ed760;
+  --vybe-gray: #8aa090;
+  --glow: 0 0 10px color-mix(in srgb, var(--vybe-purple) 28%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

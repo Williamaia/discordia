@@ -2,11 +2,7 @@ import { useState } from 'react'
 import { clearCredentials, loadCredentials } from '../../credentials'
 import { IconGear } from '../Icons'
 
-interface AccountMenuProps {
-  onLeave: () => void
-}
-
-export function AccountMenu({ onLeave }: AccountMenuProps) {
+export function AccountMenu() {
   const [open, setOpen] = useState(false)
   const [remembered, setRemembered] = useState(() => Boolean(loadCredentials()))
 
@@ -31,15 +27,6 @@ export function AccountMenu({ onLeave }: AccountMenuProps) {
       </button>
       {open && (
         <div className="account-popover" data-testid="account-menu" role="menu">
-          <button
-            type="button"
-            className="btn stop"
-            data-testid="leave-button"
-            role="menuitem"
-            onClick={onLeave}
-          >
-            Sair da sala
-          </button>
           {remembered && (
             <button type="button" className="btn ghost" role="menuitem" onClick={forget}>
               Esquecer nome e token

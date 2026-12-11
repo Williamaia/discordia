@@ -4,6 +4,7 @@ import {
   loadCredentials,
   saveCredentials,
 } from '../credentials'
+import { THEMES, applyTheme, loadTheme, saveTheme, type ThemeId } from '../theme'
 import { Logo } from './Logo/Logo'
 
 interface JoinFormProps {
@@ -19,6 +20,13 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
   const [token, setToken] = useState(saved?.token ?? '')
   const [remember, setRemember] = useState(saved?.remember ?? true)
   const [showToken, setShowToken] = useState(false)
+  const [theme, setTheme] = useState<ThemeId>(loadTheme)
+
+  function pickTheme(id: ThemeId) {
+    saveTheme(id)
+    applyTheme(id)
+    setTheme(id)
+  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -79,6 +87,29 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
             >
               {showToken ? 'Ocultar' : 'Mostrar'}
             </button>
+          </div>
+        </div>
+
+        <div className="field">
+          <span id="theme-label">Tema</span>
+          <div className="theme-picker" data-testid="theme-picker" role="group" aria-labelledby="theme-label">
+            {THEMES.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={`theme-swatch${theme === option.id ? ' is-active' : ''}`}
+                data-testid={`theme-${option.id}`}
+                aria-pressed={theme === option.id}
+                aria-label={option.label}
+                onClick={() => pickTheme(option.id)}
+              >
+                <span className="theme-dots" aria-hidden>
+                  <span className="theme-dot" style={{ background: option.accent }} />
+                  <span className="theme-dot" style={{ background: option.accent2 }} />
+                </span>
+                {option.label}
+              </button>
+            ))}
           </div>
         </div>
 
