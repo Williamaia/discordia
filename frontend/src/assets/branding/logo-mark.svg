@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="VYBE">
+  <defs>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.2" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="#080610"/>
+  <g filter="url(#glow)">
+    <path fill="#B8FF00" d="M28 28 L40 18 L50 26 L64 14 L78 26 L88 18 L100 28 L90 34 L78 30 L64 38 L50 30 L38 34 Z"/>
+    <rect x="26" y="40" width="76" height="56" rx="10" fill="#110B20" stroke="#8500FF" stroke-width="5"/>
+    <rect x="34" y="48" width="60" height="36" rx="4" fill="#1a1030" stroke="#B44CFF" stroke-width="1.5"/>
+    <path fill="#B8FF00" d="M54 56 L78 66 L54 76 Z"/>
+    <rect x="50" y="100" width="28" height="6" rx="2" fill="#8500FF"/>
+    <rect x="42" y="106" width="44" height="5" rx="2.5" fill="#B44CFF"/>
+  </g>
+</svg>

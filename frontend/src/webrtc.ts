@@ -1,6 +1,5 @@
 import type { SignalMessage } from './types'
 import type { SignalingClient } from './signaling'
-import { getProcessedMicrophoneStream } from './audioConstraints'
 import { getDesktop, isDesktopApp } from './desktop'
 import { LiveKitSfu, type LiveKitJoin } from './livekitSfu'
 import {
@@ -11,12 +10,12 @@ import {
 } from './screenQuality'
 import {
   acquireGameDisplayMedia,
-  describeCaptureAudioTrack,
   describeCaptureTrack,
   logCapture,
   logCaptureError,
   logWebrtc,
   startCaptureWatchdog,
+  stripAudioTracks,
 } from './screenCapture'
 
 type PeerMap = Map<string, RTCPeerConnection>
@@ -28,32 +27,27 @@ export type CaptureInterruptedInfo = {
 
 /**
  * Full-mesh WebRTC: each local peer connects to every remote participant.
- * Audio uses getUserMedia; screen uses getDisplayMedia and replaces/adds a video track.
+ * Screen uses getDisplayMedia and replaces/adds a video track. No microphone.
  *
  * Capture is browser getDisplayMedia (window-preferring). True Windows Graphics Capture
  * (WGC/D3D11) is not available inside a normal web page without Electron/native helper.
  */
 export class WebRtcManager {
   private peers: PeerMap = new Map()
-  private localStream: MediaStream | null = null
   private screenStream: MediaStream | null = null
   private iceServers: RTCIceServer[] = []
   private localUserId: string | null = null
   private signaling: SignalingClient
-  private micEnabled = true
   private onRemoteStream: (userId: string, stream: MediaStream) => void
   private onRemoteStreamRemoved: (userId: string) => void
-  private onSpeakingChange: (userId: string, speaking: boolean) => void
   private onScreenShareEnded: () => void
   private onCaptureInterrupted: (info: CaptureInterruptedInfo) => void
   private onCaptureResumed: () => void
   private onError: (message: string) => void
-  private audioContexts = new Map<string, { ctx: AudioContext; analyser: AnalyserNode; raf: number }>()
   private makingOffer = new Set<string>()
   private ignoreOffer = new Set<string>()
   /** Outbound screen-share senders kept across stop/start so replaceTrack works without refresh. */
   private screenVideoSenders = new Map<string, RTCRtpSender>()
-  private screenAudioSenders = new Map<string, RTCRtpSender[]>()
   /** Inbound screen streams per peer, so a restarted share can be shown again. */
   private remoteScreenStreams = new Map<string, MediaStream>()
   /** Peers that joined mid-share and still need an offer carrying our screen. */
@@ -62,7 +56,6 @@ export class WebRtcManager {
   private captureInterrupted = false
   private activeQualityId: ScreenQualityId = '1080p'
   private recovering = false
-  private audioInputId: string | null = null
   private autoRecoverAttempts = 0
   private autoRecoverTimer: number | null = null
   private sfu: LiveKitSfu | null = null
@@ -71,7 +64,6 @@ export class WebRtcManager {
     signaling: SignalingClient
     onRemoteStream: (userId: string, stream: MediaStream) => void
     onRemoteStreamRemoved: (userId: string) => void
-    onSpeakingChange: (userId: string, speaking: boolean) => void
     onScreenShareEnded: () => void
     onCaptureInterrupted?: (info: CaptureInterruptedInfo) => void
     onCaptureResumed?: () => void
@@ -80,7 +72,6 @@ export class WebRtcManager {
     this.signaling = options.signaling
     this.onRemoteStream = options.onRemoteStream
     this.onRemoteStreamRemoved = options.onRemoteStreamRemoved
-    this.onSpeakingChange = options.onSpeakingChange
     this.onScreenShareEnded = options.onScreenShareEnded
     this.onCaptureInterrupted = options.onCaptureInterrupted ?? (() => {})
     this.onCaptureResumed = options.onCaptureResumed ?? (() => {})
@@ -103,7 +94,6 @@ export class WebRtcManager {
       const sfu = new LiveKitSfu({
         onRemoteStream: this.onRemoteStream,
         onRemoteStreamRemoved: this.onRemoteStreamRemoved,
-        onSpeakingChange: this.onSpeakingChange,
         onError: this.onError,
       })
       try {
@@ -116,195 +106,10 @@ export class WebRtcManager {
         this.sfu = null
       }
     }
-
-    if (!this.localStream) {
-      try {
-        this.localStream = await getProcessedMicrophoneStream(this.audioInputId)
-        this.watchSpeaking('local', this.localStream)
-        if (this.sfu) {
-          const mic = this.localStream.getAudioTracks()[0]
-          if (mic) await this.sfu.publishMicrophone(mic)
-        }
-      } catch (e) {
-        this.micEnabled = false
-        logWebrtc('microfone indisponível — entrando em modo somente ouvir', e)
-      }
-    }
   }
 
   usesSfu(): boolean {
     return this.sfu !== null
-  }
-
-  getLocalStream(): MediaStream | null {
-    return this.localStream
-  }
-
-  hasMicrophone(): boolean {
-    return this.localStream !== null
-  }
-
-  getAudioInputId(): string | null {
-    return this.audioInputId ?? this.localStream?.getAudioTracks()[0]?.getSettings().deviceId ?? null
-  }
-
-  /** Switch microphone without renegotiating: replaceTrack on the existing senders. */
-  async setAudioInput(deviceId: string | null): Promise<boolean> {
-    this.audioInputId = deviceId
-
-    if (!this.localStream) {
-      // Listener mode: acquiring the device also attaches it to every peer.
-      return this.enableMicrophone()
-    }
-
-    let stream: MediaStream
-    try {
-      stream = await getProcessedMicrophoneStream(deviceId)
-    } catch (e) {
-      logWebrtc('falha ao trocar entrada de áudio', e)
-      return false
-    }
-
-    const micTrack = stream.getAudioTracks()[0]
-    if (!micTrack) {
-      stream.getTracks().forEach((t) => t.stop())
-      return false
-    }
-    micTrack.enabled = this.micEnabled
-
-    const previous = this.localStream
-    const previousTrackIds = new Set(previous.getAudioTracks().map((t) => t.id))
-
-    if (this.sfu) {
-      this.stopSpeakingWatch('local')
-      if (this.localUserId) this.stopSpeakingWatch(this.localUserId)
-      previous.getTracks().forEach((t) => t.stop())
-      this.localStream = stream
-      this.watchSpeaking('local', stream)
-      await this.sfu.replaceMicrophone(micTrack)
-      return true
-    }
-
-    for (const [remoteUserId, pc] of this.peers) {
-      const screenAudio = new Set(this.screenAudioSenders.get(remoteUserId) ?? [])
-      for (const sender of pc.getSenders()) {
-        if (screenAudio.has(sender)) continue
-        if (!sender.track || sender.track.kind !== 'audio') continue
-        if (!previousTrackIds.has(sender.track.id)) continue
-        await sender.replaceTrack(micTrack)
-        logWebrtc('entrada de áudio substituída', { peer: remoteUserId })
-      }
-    }
-
-    this.stopSpeakingWatch('local')
-    if (this.localUserId) this.stopSpeakingWatch(this.localUserId)
-    previous.getTracks().forEach((t) => t.stop())
-
-    this.localStream = stream
-    this.watchSpeaking('local', stream)
-    return true
-  }
-
-  isMicEnabled(): boolean {
-    return this.micEnabled
-  }
-
-  /**
-   * Acquire the mic after joining (headset plugged in later) and start sending it,
-   * reusing the recvonly audio transceiver created when we joined without a mic.
-   */
-  async enableMicrophone(): Promise<boolean> {
-    if (this.localStream) return true
-
-    let stream: MediaStream
-    try {
-      stream = await getProcessedMicrophoneStream(this.audioInputId)
-    } catch (e) {
-      logWebrtc('falha ao ativar microfone', e)
-      return false
-    }
-
-    const micTrack = stream.getAudioTracks()[0]
-    if (!micTrack) {
-      stream.getTracks().forEach((t) => t.stop())
-      return false
-    }
-
-    this.localStream = stream
-    this.watchSpeaking('local', stream)
-    this.micEnabled = true
-    this.signaling.send({ type: 'MIC_STATE', micEnabled: true })
-
-    if (this.sfu) {
-      await this.sfu.publishMicrophone(micTrack)
-      return true
-    }
-
-    for (const [remoteUserId, pc] of this.peers) {
-      const screenAudio = new Set(this.screenAudioSenders.get(remoteUserId) ?? [])
-      let attached = false
-
-      for (const transceiver of pc.getTransceivers()) {
-        if (screenAudio.has(transceiver.sender)) continue
-        if (transceiver.sender.track) continue
-        if (transceiver.receiver.track?.kind !== 'audio') continue
-        await transceiver.sender.replaceTrack(micTrack)
-        transceiver.direction = 'sendrecv'
-        attached = true
-        break
-      }
-
-      if (!attached) {
-        pc.addTrack(micTrack, stream)
-      }
-      logWebrtc('microfone anexado', { peer: remoteUserId, reusedTransceiver: attached })
-      await this.createAndSendOffer(remoteUserId, pc)
-    }
-
-    return true
-  }
-
-  async setMicEnabled(enabled: boolean): Promise<boolean> {
-    if (enabled && !this.localStream) {
-      const acquired = await this.enableMicrophone()
-      if (!acquired) {
-        this.micEnabled = false
-        this.signaling.send({ type: 'MIC_STATE', micEnabled: false })
-        return false
-      }
-    }
-
-    this.micEnabled = enabled
-    this.localStream?.getAudioTracks().forEach((track) => {
-      track.enabled = enabled
-    })
-    this.sfu?.setMicrophoneEnabled(enabled)
-    this.signaling.send({ type: 'MIC_STATE', micEnabled: enabled })
-    return enabled
-  }
-
-  async setNoiseSuppression(enabled: boolean): Promise<void> {
-    const track = this.localStream?.getAudioTracks()[0]
-    if (!track) return
-    try {
-      await track.applyConstraints({
-        echoCancellation: true,
-        noiseSuppression: enabled,
-        autoGainControl: true,
-        // @ts-expect-error voiceIsolation optional
-        voiceIsolation: enabled,
-      })
-    } catch {
-      try {
-        await track.applyConstraints({
-          echoCancellation: true,
-          noiseSuppression: enabled,
-          autoGainControl: true,
-        })
-      } catch {
-        // Best-effort
-      }
-    }
   }
 
   /** Polite peer = lexicographically greater userId (avoids glare). */
@@ -322,14 +127,6 @@ export class WebRtcManager {
     const pc = this.createPeerConnection(remoteUserId)
     this.peers.set(remoteUserId, pc)
 
-    if (this.localStream) {
-      for (const track of this.localStream.getTracks()) {
-        pc.addTrack(track, this.localStream)
-      }
-    } else {
-      // Listen-only: still needs an audio m-line so remote voice reaches us.
-      pc.addTransceiver('audio', { direction: 'recvonly' })
-    }
     if (this.screenStream) {
       // Someone joined while we share. If they are the one offering, their offer
       // has no m-line for our screen and an answer cannot add one, so the share
@@ -341,13 +138,6 @@ export class WebRtcManager {
       if (videoTrack) {
         const sender = pc.addTrack(videoTrack, this.screenStream)
         this.screenVideoSenders.set(remoteUserId, sender)
-      }
-      const audioSenders: RTCRtpSender[] = []
-      for (const audioTrack of this.screenStream.getAudioTracks()) {
-        audioSenders.push(pc.addTrack(audioTrack, this.screenStream))
-      }
-      if (audioSenders.length > 0) {
-        this.screenAudioSenders.set(remoteUserId, audioSenders)
       }
     }
 
@@ -419,10 +209,6 @@ export class WebRtcManager {
         }
       }
       deliver()
-
-      if (track.kind === 'audio') {
-        this.watchSpeaking(remoteUserId, stream)
-      }
     }
 
     pc.onconnectionstatechange = () => {
@@ -571,7 +357,7 @@ export class WebRtcManager {
   }
 
   private async acquireDisplayMedia(preset: ScreenQualityPreset): Promise<MediaStream> {
-    return acquireGameDisplayMedia(preset)
+    return stripAudioTracks(await acquireGameDisplayMedia(preset))
   }
 
   private async bindScreenStream(
@@ -597,10 +383,7 @@ export class WebRtcManager {
       )
     }
 
-    const sharedAudioTrack = stream.getAudioTracks()[0]
-    if (sharedAudioTrack) {
-      logCapture('áudio do compartilhamento', describeCaptureAudioTrack(sharedAudioTrack))
-    }
+    stripAudioTracks(stream)
 
     try {
       // Only frameRate — width/height applyConstraints crops and looks like zoom.
@@ -647,7 +430,7 @@ export class WebRtcManager {
     this.startCaptureWatchdogFor(stream)
     logWebrtc(opts.isRecovery ? 'track substituída (recuperação)' : 'track criada', {
       videoTrackId: videoTrack.id,
-      audioTracks: stream.getAudioTracks().length,
+      audioTracks: 0,
       peers: this.peers.size,
     })
 
@@ -681,28 +464,6 @@ export class WebRtcManager {
         needsOffer = true
         logWebrtc('addTrack vídeo', { peer: remoteUserId })
       }
-
-      const audioSenders = (this.screenAudioSenders.get(remoteUserId) ?? []).filter((s) =>
-        pc.getSenders().includes(s),
-      )
-      const nextAudioSenders: RTCRtpSender[] = []
-      const screenAudioTracks = stream.getAudioTracks()
-
-      for (let i = 0; i < Math.max(screenAudioTracks.length, audioSenders.length); i++) {
-        const track = screenAudioTracks[i]
-        const existing = audioSenders[i]
-        if (track && existing) {
-          await existing.replaceTrack(track)
-          nextAudioSenders.push(existing)
-        } else if (track && !existing) {
-          nextAudioSenders.push(pc.addTrack(track, stream))
-          needsOffer = true
-        } else if (!track && existing) {
-          await existing.replaceTrack(null)
-          nextAudioSenders.push(existing)
-        }
-      }
-      this.screenAudioSenders.set(remoteUserId, nextAudioSenders)
 
       if (needsOffer) {
         peersNeedingOffer.push(remoteUserId)
@@ -904,16 +665,6 @@ export class WebRtcManager {
           logCaptureError('falha ao limpar sender de vídeo', e)
         }
       }
-
-      const audioSenders = this.screenAudioSenders.get(remoteUserId) ?? []
-      for (const sender of audioSenders) {
-        if (!pc.getSenders().includes(sender)) continue
-        try {
-          await sender.replaceTrack(null)
-        } catch (e) {
-          logCaptureError('falha ao limpar sender de áudio de tela', e)
-        }
-      }
     }
 
     for (const track of screenTracks) {
@@ -953,56 +704,12 @@ export class WebRtcManager {
       this.peers.delete(remoteUserId)
     }
     this.screenVideoSenders.delete(remoteUserId)
-    this.screenAudioSenders.delete(remoteUserId)
     this.remoteScreenStreams.delete(remoteUserId)
     this.pendingScreenRenegotiation.delete(remoteUserId)
-    this.stopSpeakingWatch(remoteUserId)
     this.onRemoteStreamRemoved(remoteUserId)
     if (this.screenStream) {
       void this.refreshAllScreenEncoding()
     }
-  }
-
-  private watchSpeaking(userId: string, stream: MediaStream): void {
-    this.stopSpeakingWatch(userId)
-    const audioTracks = stream.getAudioTracks()
-    if (audioTracks.length === 0) return
-
-    try {
-      const ctx = new AudioContext()
-      const source = ctx.createMediaStreamSource(stream)
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 512
-      source.connect(analyser)
-      const data = new Uint8Array(analyser.frequencyBinCount)
-      let speaking = false
-
-      const tick = () => {
-        analyser.getByteFrequencyData(data)
-        const avg = data.reduce((a, b) => a + b, 0) / data.length
-        const next = avg > 18
-        if (next !== speaking) {
-          speaking = next
-          this.onSpeakingChange(userId === 'local' ? (this.localUserId ?? 'local') : userId, speaking)
-        }
-        const raf = requestAnimationFrame(tick)
-        const entry = this.audioContexts.get(userId)
-        if (entry) entry.raf = raf
-      }
-
-      const raf = requestAnimationFrame(tick)
-      this.audioContexts.set(userId, { ctx, analyser, raf })
-    } catch {
-      // Speaking indicator is best-effort
-    }
-  }
-
-  private stopSpeakingWatch(userId: string): void {
-    const entry = this.audioContexts.get(userId)
-    if (!entry) return
-    cancelAnimationFrame(entry.raf)
-    void entry.ctx.close()
-    this.audioContexts.delete(userId)
   }
 
   async destroy(): Promise<void> {
@@ -1013,12 +720,5 @@ export class WebRtcManager {
     }
     await this.stopScreenShare(false)
     this.screenVideoSenders.clear()
-    this.screenAudioSenders.clear()
-    this.localStream?.getTracks().forEach((t) => t.stop())
-    this.localStream = null
-    this.stopSpeakingWatch('local')
-    if (this.localUserId) {
-      this.stopSpeakingWatch(this.localUserId)
-    }
   }
 }

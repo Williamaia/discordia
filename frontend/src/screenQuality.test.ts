@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
   getScreenQuality,
+  SCREEN_QUALITY_PRESETS,
   SCREEN_SHARE_CAPACITY_VIEWERS,
   screenShareSendParams,
 } from './screenQuality'
+
+describe('1080p product preset', () => {
+  it('exposes only Full HD', () => {
+    expect(SCREEN_QUALITY_PRESETS.map((p) => p.id)).toEqual(['1080p'])
+    expect(getScreenQuality().width).toBe(1920)
+    expect(getScreenQuality().height).toBe(1080)
+  })
+})
 
 describe('screenShareSendParams', () => {
   const preset = getScreenQuality('1080p')

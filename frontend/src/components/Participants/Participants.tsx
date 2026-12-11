@@ -1,10 +1,9 @@
-import type { Participant } from '../types'
-import { IconMicOff } from './Icons'
+import type { Participant } from '../../types'
+import { IconCrown } from '../Icons'
 
-interface ParticipantListProps {
+interface ParticipantsProps {
   participants: Participant[]
   localUserId: string | null
-  speakingIds: Set<string>
   onAvatarPick?: (userId: string, file: File) => void
 }
 
@@ -13,7 +12,7 @@ function avatarColor(name: string): string {
   for (let i = 0; i < name.length; i++) {
     hash = name.charCodeAt(i) + ((hash << 5) - hash)
   }
-  const palette = ['#5865f2', '#57f287', '#fee75c', '#eb459e', '#ed4245', '#3ba55d', '#faa61a']
+  const palette = ['#8500FF', '#B44CFF', '#B8FF00', '#F52D58', '#6d4aff', '#3dd6c6']
   return palette[Math.abs(hash) % palette.length]
 }
 
@@ -28,34 +27,21 @@ function pickFile(onPick: (file: File) => void) {
   input.click()
 }
 
-function statusLabel(p: Participant, isLocal: boolean): string {
-  if (p.sharingScreen) return 'Compartilhando tela'
-  if (!p.micEnabled) return 'Silenciado'
-  if (isLocal) return 'Você'
-  return 'Online'
-}
-
-export function ParticipantList({
-  participants,
-  localUserId,
-  speakingIds,
-  onAvatarPick,
-}: ParticipantListProps) {
+export function Participants({ participants, localUserId, onAvatarPick }: ParticipantsProps) {
   return (
-    <aside className="participants-sidebar">
+    <section className="participants-panel" data-testid="participants-panel">
       <header className="participants-header">
         <h2>Participantes ({participants.length})</h2>
       </header>
-
       <ul className="participant-list" data-testid="participant-list">
         {participants.map((p) => {
           const isLocal = p.userId === localUserId
-          const speaking = speakingIds.has(p.userId) && p.micEnabled
+          const owner = p.sharingScreen
           const editable = isLocal && !!onAvatarPick
           return (
             <li
               key={p.userId}
-              className={`participant-row${speaking ? ' speaking' : ''}${!p.micEnabled ? ' muted' : ''}`}
+              className={`participant-card${owner ? ' is-owner' : ''}`}
               data-testid={`participant-${p.userId}`}
             >
               <button
@@ -74,27 +60,26 @@ export function ParticipantList({
                 ) : (
                   p.name.slice(0, 1).toUpperCase()
                 )}
-                <span className="row-online-dot" aria-hidden />
               </button>
-
               <div className="row-meta">
                 <div className="row-name-line">
                   <span className="participant-name">{p.name}</span>
-                  {isLocal && <span className="row-you" title="Você">★</span>}
-                  {p.sharingScreen && <span className="live-chip">AO VIVO</span>}
+                  {owner && (
+                    <span className="owner-crown" title="Transmitindo">
+                      <IconCrown />
+                    </span>
+                  )}
+                  {isLocal && <span className="row-you">Você</span>}
                 </div>
-                <span className="row-status">{statusLabel(p, isLocal)}</span>
-              </div>
-
-              {!p.micEnabled && (
-                <span className="row-mute" title="Microfone desativado">
-                  <IconMicOff size={16} />
+                <span className="row-status">
+                  <span className="connection-dot is-on" aria-hidden />
+                  Online
                 </span>
-              )}
+              </div>
             </li>
           )
         })}
       </ul>
-    </aside>
+    </section>
   )
 }

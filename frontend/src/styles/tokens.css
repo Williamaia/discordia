@@ -1,0 +1,35 @@
+:root {
+  --vybe-black: #080610;
+  --vybe-black-2: #110b20;
+  --vybe-purple: #8500ff;
+  --vybe-neon: #b44cff;
+  --vybe-lime: #b8ff00;
+  --vybe-white: #ffffff;
+  --vybe-gray: #9994ad;
+  --vybe-stop: #f52d58;
+  --font-ui: 'Inter', system-ui, sans-serif;
+  --font-brand: 'Bangers', Impact, 'Arial Black', sans-serif;
+  --font-script: 'Permanent Marker', Georgia, serif;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --glow: 0 0 18px rgba(133, 0, 255, 0.45);
+  --glow-lime: 0 0 16px rgba(184, 255, 0, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .particle-field,
+  .graffiti-drift,
+  .join-backdrop,
+  .stage-idle-bg {
+    animation: none !important;
+  }
+}
