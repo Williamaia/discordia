@@ -59,6 +59,9 @@ describe('JoinForm', () => {
   it('announces the brand as VYBE without extra heading or particles', () => {
     const { container } = render(<JoinForm onJoin={() => {}} error={null} connecting={false} />)
     expect(screen.getByRole('heading', { level: 1, name: 'VYBE' })).toBeInTheDocument()
+    expect(container.querySelector('.vybe-logo-glyph')).toBeNull()
+    expect(container.querySelector('.vybe-logo')).toHaveClass('is-wordmark')
+    expect(screen.getByText('SCREEN STREAM')).toBeInTheDocument()
     expect(screen.queryByText('Entrar na sala')).not.toBeInTheDocument()
     expect(screen.queryByText(/compartilhamento de tela/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/voz/i)).not.toBeInTheDocument()

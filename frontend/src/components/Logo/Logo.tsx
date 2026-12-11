@@ -6,9 +6,15 @@ interface LogoProps {
   variant?: LogoVariant
   className?: string
   titleAs?: 'h1' | 'span'
+  showMark?: boolean
 }
 
-export function Logo({ variant = 'horizontal', className, titleAs = 'span' }: LogoProps) {
+export function Logo({
+  variant = 'horizontal',
+  className,
+  titleAs = 'span',
+  showMark = true,
+}: LogoProps) {
   const Title = titleAs
   if (variant === 'mark') {
     return (
@@ -20,8 +26,10 @@ export function Logo({ variant = 'horizontal', className, titleAs = 'span' }: Lo
   }
 
   return (
-    <span className={`vybe-logo vybe-logo-horizontal ${className ?? ''}`.trim()}>
-      <img src={markUrl} alt="" className="vybe-logo-glyph" />
+    <span
+      className={`vybe-logo vybe-logo-horizontal${showMark ? '' : ' is-wordmark'} ${className ?? ''}`.trim()}
+    >
+      {showMark && <img src={markUrl} alt="" className="vybe-logo-glyph" />}
       <span className="vybe-logo-type">
         <Title className="vybe-word" aria-label="VYBE">
           VYBE

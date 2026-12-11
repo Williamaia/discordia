@@ -88,6 +88,35 @@ select {
   display: grid;
 }
 
+.vybe-logo.is-wordmark {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 0.15rem;
+}
+
+.vybe-logo.is-wordmark .vybe-logo-type {
+  justify-items: center;
+}
+
+.vybe-logo.is-wordmark .vybe-word {
+  transform: none;
+  font-size: 2.15rem;
+  letter-spacing: 0.12em;
+  text-shadow:
+    -1px 0 0 var(--vybe-purple),
+    1px 1px 0 #3a006e;
+}
+
+.vybe-logo.is-wordmark .vybe-sub {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 0.68rem;
+  letter-spacing: 0.28em;
+  margin-top: 0;
+  color: var(--ink-muted);
+}
+
 .join-shell {
   min-height: 100%;
   display: grid;

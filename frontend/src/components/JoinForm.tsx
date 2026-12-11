@@ -39,7 +39,7 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
     <div className="join-shell">
       <form className="join-card" onSubmit={handleSubmit} data-testid="join-form">
         <div className="join-brand">
-          <Logo variant="horizontal" titleAs="h1" />
+          <Logo variant="horizontal" titleAs="h1" showMark={false} />
         </div>
 
         <label className="field">
