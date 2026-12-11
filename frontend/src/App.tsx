@@ -508,7 +508,16 @@ export default function App() {
               sharerName={sharer?.name ?? (sharingScreen ? 'Você' : null)}
               isLocal={sharingScreen}
               onFullscreenError={(message) => setError(message)}
-            />
+            >
+              <StreamControls
+                roomName={channelName}
+                sharing={sharingScreen}
+                onRoomNameChange={handleChannelNameChange}
+                onToggleShare={() => void toggleScreen()}
+                onFullscreen={() => void requestStageFullscreen()}
+                onLeave={() => void leaveRoom()}
+              />
+            </StreamPreview>
           </div>
 
           <Participants
@@ -517,15 +526,6 @@ export default function App() {
             onAvatarPick={(userId, file) => void handleAvatarPick(userId, file)}
           />
         </div>
-
-        <StreamControls
-          roomName={channelName}
-          sharing={sharingScreen}
-          onRoomNameChange={handleChannelNameChange}
-          onToggleShare={() => void toggleScreen()}
-          onFullscreen={() => void requestStageFullscreen()}
-          onLeave={() => void leaveRoom()}
-        />
       </div>
 
       {pickerOpen && (

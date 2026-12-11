@@ -178,7 +178,34 @@ describe('StreamControls', () => {
         onLeave={() => {}}
       />,
     )
-    expect(screen.getByTestId('screen-button')).toHaveTextContent('Parar')
+    expect(screen.getByTestId('screen-button')).toHaveAttribute('aria-label', 'Parar')
+  })
+
+  it('nests the overlay on the stage and reveals it on hover', async () => {
+    const user = userEvent.setup()
+    render(
+      <StreamPreview stream={null} sharerName={null} isLocal={false}>
+        <StreamControls
+          roomName="vybe-sala"
+          sharing={false}
+          onRoomNameChange={() => {}}
+          onToggleShare={() => {}}
+          onFullscreen={() => {}}
+          onLeave={() => {}}
+        />
+      </StreamPreview>,
+    )
+
+    const stage = screen.getByTestId('screen-stage')
+    const dock = screen.getByTestId('controls')
+    expect(stage).toContainElement(dock)
+    expect(stage).not.toHaveClass('is-revealed')
+
+    await user.hover(stage)
+    expect(stage).toHaveClass('is-revealed')
+
+    await user.unhover(stage)
+    expect(stage).not.toHaveClass('is-revealed')
   })
 })
 

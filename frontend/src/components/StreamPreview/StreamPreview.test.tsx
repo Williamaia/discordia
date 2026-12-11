@@ -19,7 +19,7 @@ describe('StreamPreview', () => {
     const { container } = render(<StreamPreview {...idleProps} />)
     expect(screen.getByTestId('stage-idle')).toBeInTheDocument()
     expect(screen.getByText('Pronto para transmitir')).toBeInTheDocument()
-    expect(screen.getByText('Use Iniciar na barra abaixo')).toBeInTheDocument()
+    expect(screen.getByText('Passe o mouse para iniciar')).toBeInTheDocument()
     expect(screen.queryByTestId('stage-start')).not.toBeInTheDocument()
     expect(screen.queryByText('AO VIVO')).not.toBeInTheDocument()
     expect(container.textContent).not.toMatch(/FPS/i)

@@ -42,6 +42,25 @@ describe('VYBE tokens', () => {
     expect(styles).toMatch(/\.stage-card\s*\{[^}]*max-height:\s*100%/)
   })
 
+  it('themes glass surfaces instead of hardcoded purple fills', () => {
+    expect(styles).toContain('--glass:')
+    expect(styles).toMatch(/\.participants-panel\s*\{[^}]*background:\s*var\(--glass\)/)
+    expect(styles).toMatch(/\.panel-card\s*\{[^}]*background:\s*var\(--glass\)/)
+    expect(styles).not.toMatch(/rgba\(17,\s*11,\s*32/)
+    expect(styles).not.toMatch(/rgba\(8,\s*6,\s*16/)
+    expect(css).toContain("[data-theme='blue-ice']")
+    expect(css).toContain('--vybe-black-2: #0a1220')
+  })
+
+  it('hides the stage overlay until hover or focus', () => {
+    expect(styles).toMatch(/\.stream-controls\s*\{[^}]*opacity:\s*0/)
+    expect(styles).toContain('.stage-card:hover .stream-controls')
+    expect(styles).toContain('.stage-card:focus-within .stream-controls')
+    expect(styles).toContain('.stage-card.is-revealed .stream-controls')
+    expect(styles).toContain('.controls-group')
+    expect(styles).toContain('.dock-btn')
+  })
+
   it('places members beside the stage and under it on a narrow window', () => {
     expect(styles).toMatch(/\.workspace-main\s*\{[^}]*220px/)
     expect(styles).not.toContain('stage-column.is-hidden')

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { IconScreen } from '../Icons'
 import { FULLSCREEN_FAILED_MESSAGE, toggleElementFullscreen } from '../../userFacingErrors'
 
@@ -8,6 +8,7 @@ interface StreamPreviewProps {
   isLocal: boolean
   stageRef?: RefObject<HTMLElement | null>
   onFullscreenError?: (message: string) => void
+  children?: ReactNode
 }
 
 export function StreamPreview({
@@ -16,6 +17,7 @@ export function StreamPreview({
   isLocal,
   stageRef: externalRef,
   onFullscreenError,
+  children,
 }: StreamPreviewProps) {
   const internalRef = useRef<HTMLElement>(null)
   const stageRef = externalRef ?? internalRef
@@ -50,8 +52,29 @@ export function StreamPreview({
   const hasStream = Boolean(stream)
   const label = sharerName ?? (isLocal ? 'Você' : 'Alguém')
 
+  function reveal() {
+    stageRef.current?.classList.add('is-revealed')
+  }
+
+  function conceal(event: { currentTarget: HTMLElement; relatedTarget: EventTarget | null }) {
+    const next = event.relatedTarget
+    if (next instanceof Node && event.currentTarget.contains(next)) return
+    event.currentTarget.classList.remove('is-revealed')
+  }
+
   return (
-    <section ref={stageRef} className="stage-card" data-testid="screen-stage">
+    <section
+      ref={stageRef}
+      className="stage-card"
+      data-testid="screen-stage"
+      onMouseEnter={reveal}
+      onMouseLeave={(event) => conceal(event)}
+      onFocusCapture={reveal}
+      onBlurCapture={(event) => conceal(event)}
+      onPointerDown={(event) => {
+        if (event.pointerType === 'touch') reveal()
+      }}
+    >
       {hasStream && (
         <div className="stage-live-chrome">
           <span className="live-badge">AO VIVO</span>
@@ -74,10 +97,11 @@ export function StreamPreview({
           <div className="stage-empty" data-testid="stage-idle">
             <IconScreen size={36} />
             <p className="stage-empty-title">Pronto para transmitir</p>
-            <p className="stage-empty-hint">Use Iniciar na barra abaixo</p>
+            <p className="stage-empty-hint">Passe o mouse para iniciar</p>
           </div>
         )}
       </div>
+      {children}
     </section>
   )
 }

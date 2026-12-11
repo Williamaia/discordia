@@ -12,7 +12,14 @@ function avatarColor(name: string): string {
   for (let i = 0; i < name.length; i++) {
     hash = name.charCodeAt(i) + ((hash << 5) - hash)
   }
-  const palette = ['#8500FF', '#B44CFF', '#B8FF00', '#F52D58', '#6d4aff', '#3dd6c6']
+  const palette = [
+    'var(--vybe-purple)',
+    'var(--vybe-neon)',
+    'var(--vybe-stop)',
+    'var(--vybe-lime)',
+    'var(--ink-muted)',
+    '#3dd6c6',
+  ]
   return palette[Math.abs(hash) % palette.length]
 }
 
