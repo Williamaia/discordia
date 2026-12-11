@@ -12,25 +12,30 @@ const idleProps = {
   stream: null,
   sharerName: null,
   isLocal: false,
-  isLive: false,
-  canStart: true,
-  onStart: () => {},
 }
 
 describe('StreamPreview', () => {
-  it('shows the idle invite without live metrics', () => {
+  it('shows an empty idle stage without live metrics or a start CTA', () => {
     const { container } = render(<StreamPreview {...idleProps} />)
-    expect(screen.getByTestId('stage-start')).toBeInTheDocument()
+    expect(screen.getByTestId('stage-idle')).toBeInTheDocument()
+    expect(screen.queryByTestId('stage-start')).not.toBeInTheDocument()
     expect(screen.queryByText('AO VIVO')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Compartilhe sua tela/i)).not.toBeInTheDocument()
     expect(container.textContent).not.toMatch(/FPS/i)
     expect(screen.queryByTestId('quality-badge')).not.toBeInTheDocument()
+    expect(container.querySelector('.particle-field')).toBeNull()
+    expect(container.querySelector('.vybe-word')).toBeNull()
   })
 
-  it('shows AO VIVO and 1080p while sharing', () => {
-    render(<StreamPreview {...idleProps} stream={new MediaStream()} isLive />)
+  it('shows AO VIVO and the sharer without duplicating 1080p', () => {
+    render(
+      <StreamPreview {...idleProps} stream={new MediaStream()} sharerName="Maria" isLocal />,
+    )
     expect(screen.getByText('AO VIVO')).toBeInTheDocument()
-    expect(screen.getByTestId('quality-badge')).toHaveTextContent('1080p')
-    expect(screen.getByTestId('quality-badge').textContent).not.toMatch(/FPS/i)
+    expect(screen.getByText(/Maria está transmitindo/)).toBeInTheDocument()
+    expect(screen.queryByTestId('quality-badge')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('fullscreen-button')).not.toBeInTheDocument()
+    expect(screen.queryByText('1080p')).not.toBeInTheDocument()
   })
 
   it('reports a Portuguese error when fullscreen is blocked', async () => {
@@ -49,7 +54,7 @@ describe('StreamPreview', () => {
       />,
     )
 
-    await user.click(screen.getByTestId('fullscreen-button'))
+    await user.dblClick(screen.getByTestId('screen-video'))
     expect(onFullscreenError).toHaveBeenCalledWith(FULLSCREEN_FAILED_MESSAGE)
   })
 })

@@ -1,28 +1,27 @@
+import { AccountMenu } from '../AccountMenu/AccountMenu'
 import { Logo } from '../Logo/Logo'
 import { ConnectionStatus } from '../ConnectionStatus/ConnectionStatus'
-import { IconGear, IconInfo, IconScreen, IconUsers } from '../Icons'
+import { IconScreen, IconUsers } from '../Icons'
 
-export type RoomView = 'stream' | 'participants' | 'settings' | 'about'
+export type RoomView = 'stream' | 'participants'
 
 interface SidebarProps {
   active: RoomView
   connected: boolean
-  roomName: string
   onSelect: (view: RoomView) => void
+  onLeave: () => void
 }
 
-const ITEMS: { id: RoomView; label: string; icon: typeof IconScreen }[] = [
+const ITEMS: { id: 'stream' | 'participants'; label: string; icon: typeof IconScreen }[] = [
   { id: 'stream', label: 'Stream', icon: IconScreen },
   { id: 'participants', label: 'Participantes', icon: IconUsers },
-  { id: 'settings', label: 'Configurações', icon: IconGear },
-  { id: 'about', label: 'Sobre', icon: IconInfo },
 ]
 
-export function Sidebar({ active, connected, roomName, onSelect }: SidebarProps) {
+export function Sidebar({ active, connected, onSelect, onLeave }: SidebarProps) {
   return (
     <aside className="vybe-sidebar" data-testid="sidebar">
       <div className="sidebar-brand">
-        <Logo variant="horizontal" />
+        <Logo variant="mark" />
       </div>
 
       <nav className="sidebar-nav" aria-label="Sala">
@@ -35,17 +34,19 @@ export function Sidebar({ active, connected, roomName, onSelect }: SidebarProps)
               type="button"
               className={`sidebar-item${isActive ? ' is-active' : ''}`}
               data-testid={`nav-${item.id}`}
+              aria-label={item.label}
+              title={item.label}
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelect(item.id)}
             >
               <Icon size={18} />
-              {item.label}
             </button>
           )
         })}
       </nav>
 
-      <ConnectionStatus connected={connected} roomName={roomName} />
+      <ConnectionStatus connected={connected} />
+      <AccountMenu onLeave={onLeave} />
     </aside>
   )
 }

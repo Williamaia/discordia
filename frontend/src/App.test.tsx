@@ -5,8 +5,6 @@ import { JoinForm } from './components/JoinForm'
 import { Participants } from './components/Participants/Participants'
 import { StreamControls } from './components/StreamControls/StreamControls'
 import { Sidebar } from './components/Sidebar/Sidebar'
-import { SettingsView } from './views/SettingsView'
-import { AboutView } from './views/AboutView'
 import type { Participant } from './types'
 
 describe('JoinForm', () => {
@@ -58,11 +56,14 @@ describe('JoinForm', () => {
     expect(input).toHaveAttribute('type', 'password')
   })
 
-  it('announces the brand as VYBE and talks about screen share', () => {
-    render(<JoinForm onJoin={() => {}} error={null} connecting={false} />)
+  it('announces the brand as VYBE without extra heading or particles', () => {
+    const { container } = render(<JoinForm onJoin={() => {}} error={null} connecting={false} />)
     expect(screen.getByRole('heading', { level: 1, name: 'VYBE' })).toBeInTheDocument()
-    expect(screen.getByText(/compartilhamento de tela/i)).toBeInTheDocument()
+    expect(screen.queryByText('Entrar na sala')).not.toBeInTheDocument()
+    expect(screen.queryByText(/compartilhamento de tela/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/voz/i)).not.toBeInTheDocument()
+    expect(container.querySelector('.particle-field')).toBeNull()
+    expect(container.querySelector('.graffiti-drift')).toBeNull()
   })
 })
 
@@ -82,15 +83,13 @@ describe('Participants', () => {
 })
 
 describe('StreamControls', () => {
-  it('exposes start/stop and fixed 1080p without audio or 720p', async () => {
+  it('exposes start/stop and fixed 1080p without audio, 720p or long status copy', async () => {
     const user = userEvent.setup()
     const onToggleShare = vi.fn()
-    render(
+    const { container } = render(
       <StreamControls
         roomName="vybe-sala"
-        connected
         sharing={false}
-        isLive={false}
         onRoomNameChange={() => {}}
         onToggleShare={onToggleShare}
         onFullscreen={() => {}}
@@ -100,7 +99,9 @@ describe('StreamControls', () => {
     expect(screen.getByTestId('quality-fixed')).toHaveTextContent('1080p')
     expect(screen.queryByTestId('quality-select')).not.toBeInTheDocument()
     expect(screen.queryByText('720p')).not.toBeInTheDocument()
+    expect(screen.queryByText('Pronto para transmitir')).not.toBeInTheDocument()
     expect(screen.queryByTestId('mic-button')).not.toBeInTheDocument()
+    expect(container.querySelectorAll('[data-testid="quality-fixed"], .quality-pill')).toHaveLength(1)
     await user.click(screen.getByTestId('screen-button'))
     expect(onToggleShare).toHaveBeenCalled()
   })
@@ -109,37 +110,43 @@ describe('StreamControls', () => {
     render(
       <StreamControls
         roomName="vybe-sala"
-        connected
         sharing
-        isLive
         onRoomNameChange={() => {}}
         onToggleShare={() => {}}
         onFullscreen={() => {}}
       />,
     )
-    expect(screen.getByTestId('screen-button')).toHaveTextContent('Parar Stream')
+    expect(screen.getByTestId('screen-button')).toHaveTextContent('Parar')
   })
 })
 
 describe('Sidebar and views', () => {
-  it('lists the four room menus', () => {
+  it('lists stream and participants without settings or about in the nav', () => {
     render(
-      <Sidebar active="stream" connected roomName="vybe-sala" onSelect={() => {}} />,
+      <Sidebar active="stream" connected onSelect={() => {}} onLeave={() => {}} />,
     )
+    expect(screen.getByTestId('nav-stream')).toHaveAttribute('aria-label', 'Stream')
+    expect(screen.getByTestId('nav-participants')).toHaveAttribute('aria-label', 'Participantes')
+    expect(screen.queryByTestId('nav-settings')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('nav-about')).not.toBeInTheDocument()
+    expect(screen.getByTestId('connection-status')).toBeInTheDocument()
+  })
+
+  it('keeps the stage and shows leave plus VYBE in the account menu', async () => {
+    const user = userEvent.setup()
+    render(
+      <Sidebar active="stream" connected onSelect={() => {}} onLeave={() => {}} />,
+    )
+    expect(screen.queryByTestId('account-menu')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('settings-view')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('about-view')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('account-menu-button'))
+    const menu = screen.getByTestId('account-menu')
+    expect(menu).toBeInTheDocument()
+    expect(screen.getByTestId('leave-button')).toBeInTheDocument()
+    expect(menu.textContent).toMatch(/VYBE — Screen Stream/)
+    expect(menu.textContent).not.toMatch(/Discórdia/)
     expect(screen.getByTestId('nav-stream')).toBeInTheDocument()
-    expect(screen.getByTestId('nav-participants')).toBeInTheDocument()
-    expect(screen.getByTestId('nav-settings')).toBeInTheDocument()
-    expect(screen.getByTestId('nav-about')).toBeInTheDocument()
-  })
-
-  it('settings has no audio section', () => {
-    render(<SettingsView onLeave={() => {}} />)
-    expect(screen.getByTestId('settings-view').textContent).not.toMatch(/microfone|volume|mute/i)
-  })
-
-  it('about identifies VYBE — Screen Stream', () => {
-    render(<AboutView />)
-    expect(screen.getByTestId('about-view').textContent).toMatch(/VYBE — Screen Stream/)
-    expect(screen.getByTestId('about-view').textContent).not.toMatch(/Discórdia/)
   })
 })

@@ -5,7 +5,6 @@ import {
   saveCredentials,
 } from '../credentials'
 import { Logo } from './Logo/Logo'
-import { ParticleField } from '../animations/ParticleField'
 
 interface JoinFormProps {
   onJoin: (name: string, token: string) => void
@@ -38,15 +37,10 @@ export function JoinForm({ onJoin, error, connecting }: JoinFormProps) {
 
   return (
     <div className="join-shell">
-      <div className="join-backdrop graffiti-drift" aria-hidden />
-      <ParticleField />
       <form className="join-card" onSubmit={handleSubmit} data-testid="join-form">
         <div className="join-brand">
           <Logo variant="horizontal" titleAs="h1" />
         </div>
-
-        <h2 className="join-heading">Entrar na sala</h2>
-        <p className="join-subtitle">Compartilhamento de tela em tempo real — sem cadastro.</p>
 
         <label className="field">
           <span>Nome de exibição</span>

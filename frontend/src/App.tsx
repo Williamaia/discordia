@@ -4,8 +4,6 @@ import { Sidebar, type RoomView } from './components/Sidebar/Sidebar'
 import { StreamPreview } from './components/StreamPreview/StreamPreview'
 import { Participants } from './components/Participants/Participants'
 import { StreamControls } from './components/StreamControls/StreamControls'
-import { SettingsView } from './views/SettingsView'
-import { AboutView } from './views/AboutView'
 import { SourcePicker } from './components/SourcePicker'
 import { getDesktop, isDesktopApp, type DesktopCaptureSource, type DetectedGame } from './desktop'
 import { SignalingClient, fetchIceConfig, uploadAvatar } from './signaling'
@@ -452,10 +450,6 @@ export default function App() {
   }, [phase])
 
   const sharer = participants.find((p) => p.userId === screenSharerId)
-  const isLive = Boolean(screenStream)
-  const canStart =
-    !sharingScreen && (!screenSharerId || screenSharerId === localUserId)
-
   if (phase === 'join' || phase === 'connecting') {
     return (
       <JoinForm onJoin={handleJoin} error={error} connecting={phase === 'connecting'} />
@@ -467,8 +461,8 @@ export default function App() {
       <Sidebar
         active={view}
         connected
-        roomName={channelName}
         onSelect={setView}
+        onLeave={() => void leaveRoom()}
       />
 
       <div className="workspace">
@@ -520,9 +514,6 @@ export default function App() {
               stream={screenStream}
               sharerName={sharer?.name ?? (sharingScreen ? 'Você' : null)}
               isLocal={sharingScreen}
-              isLive={isLive}
-              canStart={canStart}
-              onStart={() => void toggleScreen()}
               onFullscreenError={(message) => setError(message)}
             />
           </div>
@@ -534,15 +525,11 @@ export default function App() {
               onAvatarPick={(userId, file) => void handleAvatarPick(userId, file)}
             />
           )}
-          {view === 'settings' && <SettingsView onLeave={() => void leaveRoom()} />}
-          {view === 'about' && <AboutView />}
         </div>
 
         <StreamControls
           roomName={channelName}
-          connected
           sharing={sharingScreen}
-          isLive={isLive}
           onRoomNameChange={handleChannelNameChange}
           onToggleShare={() => void toggleScreen()}
           onFullscreen={() => void requestStageFullscreen()}

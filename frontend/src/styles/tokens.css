@@ -12,8 +12,8 @@
   --font-script: 'Permanent Marker', Georgia, serif;
   --radius: 14px;
   --radius-lg: 20px;
-  --glow: 0 0 18px rgba(133, 0, 255, 0.45);
-  --glow-lime: 0 0 16px rgba(184, 255, 0, 0.35);
+  --glow: 0 0 10px rgba(133, 0, 255, 0.28);
+  --glow-lime: 0 0 8px rgba(184, 255, 0, 0.22);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -24,12 +24,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-
-  .particle-field,
-  .graffiti-drift,
-  .join-backdrop,
-  .stage-idle-bg {
-    animation: none !important;
   }
 }

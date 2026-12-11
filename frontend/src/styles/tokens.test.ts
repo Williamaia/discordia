@@ -3,7 +3,9 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), 'tokens.css'), 'utf8')
+const here = dirname(fileURLToPath(import.meta.url))
+const css = readFileSync(resolve(here, 'tokens.css'), 'utf8')
+const styles = readFileSync(resolve(here, '../styles.css'), 'utf8')
 
 describe('VYBE tokens', () => {
   it('defines the brand palette as CSS custom properties', () => {
@@ -19,7 +21,13 @@ describe('VYBE tokens', () => {
 
   it('disables decorative motion when the user prefers reduced motion', () => {
     expect(css).toContain('prefers-reduced-motion: reduce')
-    expect(css).toContain('.particle-field')
-    expect(css).toContain('animation: none !important')
+    expect(css).toContain('animation-duration: 0.01ms !important')
+  })
+
+  it('keeps VYBE lettering compact on the join card', () => {
+    expect(styles).toMatch(/\.vybe-word\s*\{[^}]*font-size:\s*1\.8rem/)
+    expect(styles).not.toContain('clamp(2.4rem')
+    expect(styles).toMatch(/\.join-card\s*\{[^}]*box-shadow:\s*var\(--shadow\);/)
+    expect(styles).not.toMatch(/\.join-card\s*\{[^}]*var\(--glow\)/)
   })
 })

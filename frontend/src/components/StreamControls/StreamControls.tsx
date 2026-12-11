@@ -2,9 +2,7 @@ import { IconExpand, IconScreen, IconScreenOff } from '../Icons'
 
 interface StreamControlsProps {
   roomName: string
-  connected: boolean
   sharing: boolean
-  isLive: boolean
   onRoomNameChange: (name: string) => void
   onToggleShare: () => void
   onFullscreen: () => void
@@ -12,9 +10,7 @@ interface StreamControlsProps {
 
 export function StreamControls({
   roomName,
-  connected,
   sharing,
-  isLive,
   onRoomNameChange,
   onToggleShare,
   onFullscreen,
@@ -22,20 +18,14 @@ export function StreamControls({
   return (
     <footer className="stream-controls" data-testid="controls">
       <div className="controls-status">
-        <IconScreen size={16} />
-        <div>
-          <input
-            className="room-name-input"
-            data-testid="channel-name-input"
-            value={roomName}
-            maxLength={48}
-            aria-label="Nome da sala"
-            onChange={(e) => onRoomNameChange(e.target.value)}
-          />
-          <span data-testid="stream-state">
-            {connected ? (isLive ? 'Transmissão ativa' : 'Pronto para transmitir') : 'Desconectado'}
-          </span>
-        </div>
+        <input
+          className="room-name-input"
+          data-testid="channel-name-input"
+          value={roomName}
+          maxLength={48}
+          aria-label="Nome da sala"
+          onChange={(e) => onRoomNameChange(e.target.value)}
+        />
       </div>
 
       <div className="controls-actions">
@@ -58,7 +48,7 @@ export function StreamControls({
           onClick={onToggleShare}
         >
           {sharing ? <IconScreenOff size={16} /> : <IconScreen size={16} />}
-          {sharing ? 'Parar Stream' : 'Iniciar Stream'}
+          {sharing ? 'Parar' : 'Iniciar'}
         </button>
       </div>
     </footer>
