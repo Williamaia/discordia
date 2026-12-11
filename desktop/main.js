@@ -1,6 +1,5 @@
 const path = require('node:path')
 const os = require('node:os')
-const { execFile } = require('node:child_process')
 const {
   app,
   BrowserWindow,
@@ -12,12 +11,12 @@ const {
 } = require('electron')
 
 /**
- * Desktop shell for Discórdia.
+ * Desktop shell for VYBE — Screen Stream.
  *
  * Why it exists: inside Electron we own the capture pipeline. That gives us our
- * own game picker, system audio loopback, automatic re-acquisition of a source
- * (no re-picking when a game changes resolution/fullscreen) and detection of
- * newly launched games — none of which a plain browser tab can do.
+ * own game picker, automatic re-acquisition of a source (no re-picking when a
+ * game changes resolution/fullscreen) and detection of newly launched games —
+ * none of which a plain browser tab can do.
  *
  * Known limit: exclusive fullscreen. Windows Graphics Capture is bound to the
  * DWM composition pipeline, so a game that bypasses it (true FSE) has no
@@ -30,6 +29,7 @@ const appUrl = process.env.DISCORDIA_URL || DEFAULT_URL
 
 /** Windows that are never offered as a "game just opened" suggestion. */
 const IGNORED_WINDOW_PATTERNS = [
+  /vybe/i,
   /discordia/i,
   /discord/i,
   /program manager/i,
@@ -76,8 +76,6 @@ const GAME_SCAN_INTERVAL_MS = 5_000
 
 /** Source the renderer asked us to capture; reused on every re-acquisition. */
 let preferredSourceId = null
-/** Process owning the captured window; its audio is the only one we send. */
-let preferredAudioPid = null
 /** When true, the next request falls back to a full screen (exclusive fullscreen). */
 let preferScreenFallback = false
 
@@ -93,7 +91,7 @@ function log(scope, message, detail) {
   }
 }
 
-/** Strip accents so "Discórdia" matches /discordia/ in the ignore list. */
+/** Strip accents so legacy “Discórdia” still matches /discordia/ in the ignore list. */
 function normalizeWindowName(name) {
   return name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 }
@@ -111,7 +109,9 @@ async function listSources({ withThumbnails }) {
     fetchWindowIcons: false,
   })
 
-  return sources.filter((source) => !/^discordia$/i.test(normalizeWindowName(source.name)))
+  return sources.filter(
+    (source) => !/^(discordia|vybe)$/i.test(normalizeWindowName(source.name)),
+  )
 }
 
 function serializeSource(source) {
@@ -124,67 +124,6 @@ function serializeSource(source) {
   }
 }
 
-/**
- * Process that owns a captured window, so we can capture that process' audio
- * instead of the whole system mix. A window id looks like "window:<hwnd>:<n>",
- * and only user32 can tell which process drew it.
- */
-function resolveWindowPid(sourceId) {
-  const hwnd = sourceId.split(':')[1]
-  if (!/^\d+$/.test(hwnd ?? '')) return Promise.resolve(null)
-
-  const script = `
-Add-Type -Namespace Discordia -Name Win -MemberDefinition '
-[DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
-'
-$owner = 0
-[void][Discordia.Win]::GetWindowThreadProcessId([IntPtr]${hwnd}, [ref]$owner)
-$owner
-`
-
-  return new Promise((resolve) => {
-    execFile(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', script],
-      { windowsHide: true, timeout: 5_000 },
-      (error, stdout) => {
-        if (error) {
-          log('CAPTURE_ERROR', 'falha ao descobrir processo da janela', error.message)
-          return resolve(null)
-        }
-        const pid = Number(stdout.trim())
-        resolve(Number.isInteger(pid) && pid > 0 ? pid : null)
-      },
-    )
-  })
-}
-
-function isProcessAlive(pid) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
- * Windows can capture the audio of a single process tree, and that is the only
- * mix we want: the game's own sound. System loopback also carries the call audio
- * this app plays, so every viewer would hear their own voice coming back — and
- * the `restrictOwnAudio` constraint does not actually filter it out (measured:
- * our own playback still showed up at full level).
- */
-function audioForCapture() {
-  if (process.platform !== 'win32') return null
-  if (!preferredAudioPid) return null
-  if (!isProcessAlive(preferredAudioPid)) {
-    log('CAPTURE', 'processo do jogo encerrado — compartilhando sem áudio')
-    return null
-  }
-  return { id: `applicationLoopback:${preferredAudioPid}`, name: 'Áudio do jogo' }
-}
-
 function registerCaptureIpc() {
   ipcMain.handle('capture:list', async () => {
     const sources = await listSources({ withThumbnails: true })
@@ -195,22 +134,12 @@ function registerCaptureIpc() {
   ipcMain.handle('capture:select', async (_event, sourceId) => {
     preferredSourceId = typeof sourceId === 'string' ? sourceId : null
     preferScreenFallback = false
-    // Resolved here, not while granting capture: the window may already be gone
-    // by then (exclusive fullscreen), and we want to keep the game's audio.
-    preferredAudioPid =
-      preferredSourceId && preferredSourceId.startsWith('window:')
-        ? await resolveWindowPid(preferredSourceId)
-        : null
-    log('CAPTURE', 'fonte selecionada', {
-      sourceId: preferredSourceId,
-      audioPid: preferredAudioPid,
-    })
+    log('CAPTURE', 'fonte selecionada', { sourceId: preferredSourceId })
     return true
   })
 
   ipcMain.handle('capture:clear', () => {
     preferredSourceId = null
-    preferredAudioPid = null
     preferScreenFallback = false
     log('CAPTURE', 'fonte limpa')
     return true
@@ -272,7 +201,6 @@ async function resolveRequestedSource() {
   const chosen = await pickSourceFromMenu(sources)
   if (!chosen) return null
   preferredSourceId = chosen.id
-  preferredAudioPid = chosen.id.startsWith('window:') ? await resolveWindowPid(chosen.id) : null
   return { source: chosen, mode: 'menu' }
 }
 
@@ -285,13 +213,12 @@ function registerCaptureHandler(targetSession) {
           callback({})
           return
         }
-        const audio = audioForCapture()
         log('CAPTURE', 'captura concedida', {
           mode: resolved.mode,
           name: resolved.source.name,
-          audio: audio ? audio.id : 'nenhum',
+          audio: 'nenhum',
         })
-        callback(audio ? { video: resolved.source, audio } : { video: resolved.source })
+        callback({ video: resolved.source })
       })
       .catch((error) => {
         log('CAPTURE_ERROR', 'falha ao resolver fonte', error?.message ?? error)
@@ -336,7 +263,7 @@ function startGameDetection(window) {
 }
 
 function allowMediaPermissions(targetSession) {
-  const allowed = new Set(['media', 'display-capture', 'audioCapture', 'fullscreen'])
+  const allowed = new Set(['media', 'display-capture', 'fullscreen'])
 
   targetSession.setPermissionRequestHandler((_contents, permission, callback) => {
     callback(allowed.has(permission))
@@ -350,9 +277,9 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 640,
-    backgroundColor: '#0b0c10',
+    backgroundColor: '#080610',
     autoHideMenuBar: true,
-    title: 'Discórdia',
+    title: 'VYBE — Screen Stream',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

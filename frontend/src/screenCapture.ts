@@ -11,12 +11,6 @@ export type GameDisplayMediaOptions = DisplayMediaStreamOptions & {
   controller?: CaptureController
 }
 
-/** Chromium/Electron audio constraints for display capture. */
-type DisplayAudioConstraints = MediaTrackConstraints & {
-  suppressLocalAudioPlayback?: boolean
-  restrictOwnAudio?: boolean
-}
-
 declare global {
   interface CaptureController {
     setFocusBehavior?(behavior: 'focus-captured-surface' | 'no-focus-change'): void
@@ -70,21 +64,9 @@ export function gameDisplayMediaConstraints(
     resizeMode: 'none',
   }
 
-  const audio: DisplayAudioConstraints = {
-    echoCancellation: false,
-    noiseSuppression: false,
-    autoGainControl: false,
-    suppressLocalAudioPlayback: true,
-    // Asks the browser to keep our own playback (the call audio) out of the
-    // system mix. Measured on Electron 43 it changes nothing, which is why the
-    // desktop instead captures the game process' audio; in a plain browser it
-    // is the only defence against sending everyone's voice back to them.
-    restrictOwnAudio: true,
-  }
-
   const options: GameDisplayMediaOptions = {
     video,
-    audio,
+    audio: false,
     preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',
@@ -92,7 +74,7 @@ export function gameDisplayMediaConstraints(
     // an exclusive-fullscreen game minimizes on Alt+Tab and Chromium drops minimized
     // windows from the picker, which would otherwise leave nothing to select.
     monitorTypeSurfaces: 'include',
-    systemAudio: 'include',
+    systemAudio: 'exclude',
   }
 
   if (controller) {
@@ -161,9 +143,10 @@ export async function acquireGameDisplayMedia(
   })
 
   try {
-    return await navigator.mediaDevices.getDisplayMedia(
+    const stream = await navigator.mediaDevices.getDisplayMedia(
       gameDisplayMediaConstraints(preset, firstController),
     )
+    return stripAudioTracks(stream)
   } catch (e) {
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       logCaptureError('usuário cancelou ou navegador bloqueou o seletor', e)
@@ -172,9 +155,10 @@ export async function acquireGameDisplayMedia(
     logCaptureError('constraints avançadas rejeitadas — tentando fallback janela/vídeo', e)
     const fallbackController = createCaptureController()
     try {
-      return await navigator.mediaDevices.getDisplayMedia(
+      const fallback = await navigator.mediaDevices.getDisplayMedia(
         gameDisplayMediaConstraintsFallback(preset, fallbackController),
       )
+      return stripAudioTracks(fallback)
     } catch (e2) {
       if (e2 instanceof DOMException && e2.name === 'NotAllowedError') {
         throw e2
@@ -205,16 +189,13 @@ export function describeCaptureTrack(track: MediaStreamTrack): Record<string, un
   }
 }
 
-/**
- * On the desktop this track carries only the shared game's audio ("Áudio do
- * jogo"), captured from that process alone. A label of "System audio" means the
- * whole system mix came through and viewers will hear themselves.
- */
-export function describeCaptureAudioTrack(track: MediaStreamTrack): Record<string, unknown> {
-  return {
-    label: track.label || '(sem nome)',
-    isolatedFromCallAudio: track.label === 'Áudio do jogo',
+/** Drop any audio the picker still attached so published streams are video-only. */
+export function stripAudioTracks(stream: MediaStream): MediaStream {
+  for (const track of stream.getAudioTracks()) {
+    track.stop()
+    stream.removeTrack(track)
   }
+  return stream
 }
 
 export type CaptureWatchdogCallbacks = {

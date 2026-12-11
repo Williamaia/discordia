@@ -1,36 +1,33 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import type { ScreenQualityId } from '../screenQuality'
-import { getScreenQuality } from '../screenQuality'
-import { FULLSCREEN_FAILED_MESSAGE, toggleElementFullscreen } from '../userFacingErrors'
-import { IconExpand, IconVoice } from './Icons'
+import { Logo } from '../Logo/Logo'
+import { ParticleField } from '../../animations/ParticleField'
+import { IconExpand, IconScreen } from '../Icons'
+import { FULLSCREEN_FAILED_MESSAGE, toggleElementFullscreen } from '../../userFacingErrors'
 
-interface ScreenStageProps {
+interface StreamPreviewProps {
   stream: MediaStream | null
   sharerName: string | null
   isLocal: boolean
-  channelName: string
-  screenQuality: ScreenQualityId
   isLive: boolean
+  canStart: boolean
+  onStart: () => void
   stageRef?: RefObject<HTMLElement | null>
   onFullscreenError?: (message: string) => void
 }
 
-export function ScreenStage({
+export function StreamPreview({
   stream,
   sharerName,
   isLocal,
-  channelName,
-  screenQuality,
-  isLive,
+  canStart,
+  onStart,
   stageRef: externalRef,
   onFullscreenError,
-}: ScreenStageProps) {
+}: StreamPreviewProps) {
   const internalRef = useRef<HTMLElement>(null)
   const stageRef = externalRef ?? internalRef
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null)
-  const quality = getScreenQuality(screenQuality)
 
   useEffect(() => {
     const el = videoRef.current
@@ -40,35 +37,12 @@ export function ScreenStage({
       return
     }
     el.srcObject = stream
-    // Always muted: unmuted remote video is blocked by autoplay policy → black frame.
     el.muted = true
     void el.play().catch(() => {
-      // Retry once after a tick (some browsers need the element attached first).
       window.setTimeout(() => {
         void el.play().catch(() => {})
       }, 100)
     })
-  }, [stream])
-
-  // Real incoming resolution — reveals a cropped/scaled capture at a glance.
-  useEffect(() => {
-    const el = videoRef.current
-    if (!el || !stream) {
-      setVideoSize(null)
-      return
-    }
-    const update = () => {
-      if (el.videoWidth > 0) {
-        setVideoSize({ width: el.videoWidth, height: el.videoHeight })
-      }
-    }
-    update()
-    el.addEventListener('loadedmetadata', update)
-    el.addEventListener('resize', update)
-    return () => {
-      el.removeEventListener('loadedmetadata', update)
-      el.removeEventListener('resize', update)
-    }
   }, [stream])
 
   useEffect(() => {
@@ -94,32 +68,15 @@ export function ScreenStage({
 
   return (
     <section ref={stageRef} className="stage-card" data-testid="screen-stage">
-      <header className="stage-toolbar">
-        <div className="stage-title-block">
-          <span className="stage-voice-icon" aria-hidden>
-            <IconVoice size={18} />
+      {hasStream && (
+        <div className="stage-live-chrome">
+          <span className="live-badge">AO VIVO</span>
+          <span className="quality-fixed" data-testid="quality-badge">
+            1080p
           </span>
-          <div>
-            <h2 className="stage-title">{channelName}</h2>
-            <p className="stage-subtitle">
-              {hasStream ? `${label} está transmitindo` : 'Canal de voz'}
-            </p>
-          </div>
+          <span className="stage-sharer">{label} está transmitindo</span>
         </div>
-        <div className="stage-badges">
-          {hasStream && (
-            <span
-              className="quality-badge"
-              data-testid="quality-badge"
-              title="Resolução recebida / limite de qualidade"
-            >
-              {videoSize ? `${videoSize.width}×${videoSize.height}` : quality.label}{' '}
-              {quality.frameRate}FPS
-            </span>
-          )}
-          {isLive && <span className="live-badge">AO VIVO</span>}
-        </div>
-      </header>
+      )}
 
       <div className={`stage-viewport${hasStream ? ' has-stream' : ''}`}>
         {hasStream ? (
@@ -133,7 +90,20 @@ export function ScreenStage({
           />
         ) : (
           <div className="stage-empty">
-            <img src="/logo-mark.png" alt="" className="stage-empty-logo" />
+            <div className="stage-idle-bg graffiti-drift" aria-hidden />
+            <ParticleField />
+            <Logo variant="horizontal" className="stage-empty-logo" />
+            <p className="stage-invite">Compartilhe sua tela com o mundo</p>
+            <button
+              type="button"
+              className="btn primary"
+              data-testid="stage-start"
+              disabled={!canStart}
+              onClick={onStart}
+            >
+              <IconScreen size={16} />
+              Iniciar transmissão
+            </button>
           </div>
         )}
         {hasStream && (

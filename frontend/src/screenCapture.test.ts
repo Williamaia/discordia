@@ -35,4 +35,17 @@ describe('acquireGameDisplayMedia', () => {
     expect(second.controller).toBeTruthy()
     expect(first.controller).not.toBe(second.controller)
   })
+
+  it('requests video only from getDisplayMedia', async () => {
+    const getDisplayMedia = vi.fn().mockResolvedValue(new MediaStream())
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getDisplayMedia },
+    })
+
+    await acquireGameDisplayMedia(getScreenQuality('1080p'))
+
+    const options = getDisplayMedia.mock.calls[0][0] as { audio?: boolean }
+    expect(options.audio).toBe(false)
+  })
 })

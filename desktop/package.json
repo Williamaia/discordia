@@ -1,8 +1,8 @@
 {
   "name": "discordia-desktop",
   "private": true,
-  "version": "1.0.0",
-  "description": "Shell desktop do Discórdia com captura nativa de jogos no Windows",
+  "version": "2.0.0",
+  "description": "Shell desktop do VYBE — Screen Stream com captura nativa no Windows",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -10,7 +10,7 @@
   },
   "build": {
     "appId": "app.discordia.desktop",
-    "productName": "Discordia",
+    "productName": "VYBE",
     "files": [
       "main.js",
       "preload.js",

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 160" role="img" aria-label="VYBE Screen Stream">
+  <defs>
+    <filter id="hglow" x="-20%" y="-40%" width="140%" height="180%">
+      <feGaussianBlur stdDeviation="1.8" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#hglow)">
+    <path fill="#B8FF00" d="M18 28 L30 16 L40 26 L52 12 L64 26 L74 16 L86 28 L76 36 L64 30 L52 40 L40 30 L28 36 Z"/>
+    <rect x="16" y="40" width="72" height="54" rx="9" fill="#110B20" stroke="#8500FF" stroke-width="5"/>
+    <rect x="24" y="48" width="56" height="34" rx="4" fill="#1a1030" stroke="#B44CFF" stroke-width="1.4"/>
+    <path fill="#B8FF00" d="M42 56 L70 65 L42 74 Z"/>
+    <rect x="38" y="98" width="28" height="5" rx="2" fill="#8500FF"/>
+    <rect x="30" y="104" width="44" height="4" rx="2" fill="#B44CFF"/>
+  </g>
+  <g transform="translate(108 18) rotate(-6)">
+    <text x="8" y="78" font-family="Impact, 'Arial Black', system-ui, sans-serif" font-size="86" font-style="italic" font-weight="900" fill="#B8FF00" stroke="#8500FF" stroke-width="10" paint-order="stroke fill" letter-spacing="-2">VYBE</text>
+  </g>
+  <text x="124" y="142" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-style="italic" font-weight="700" fill="#FFFFFF" letter-spacing="6">SCREEN STREAM</text>
+</svg>

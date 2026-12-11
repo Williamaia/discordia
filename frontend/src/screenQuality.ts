@@ -1,4 +1,4 @@
-export type ScreenQualityId = '720p' | '1080p'
+export type ScreenQualityId = '1080p'
 
 export interface ScreenQualityPreset {
   id: ScreenQualityId
@@ -11,7 +11,6 @@ export interface ScreenQualityPreset {
 }
 
 export const SCREEN_QUALITY_PRESETS: ScreenQualityPreset[] = [
-  { id: '720p', label: '720p', width: 1280, height: 720, frameRate: 30, maxBitrate: 1_800_000 },
   { id: '1080p', label: '1080p', width: 1920, height: 1080, frameRate: 30, maxBitrate: 3_500_000 },
 ]
 
@@ -33,8 +32,8 @@ export const SCREEN_SHARE_CAPACITY_VIEWERS = 30
 
 export const DEFAULT_SCREEN_QUALITY: ScreenQualityId = '1080p'
 
-export function getScreenQuality(id: ScreenQualityId): ScreenQualityPreset {
-  return SCREEN_QUALITY_PRESETS.find((p) => p.id === id) ?? SCREEN_QUALITY_PRESETS[1]
+export function getScreenQuality(id: ScreenQualityId = '1080p'): ScreenQualityPreset {
+  return SCREEN_QUALITY_PRESETS.find((p) => p.id === id) ?? SCREEN_QUALITY_PRESETS[0]
 }
 
 export interface ScreenShareSendParams {
@@ -112,8 +111,6 @@ function targetForViewers(
 }
 
 export function displayMediaConstraints(preset: ScreenQualityPreset): DisplayMediaStreamOptions {
-  // Prefer window/app capture for games. See screenCapture.ts for Chromium options.
-  // No width/height: forcing them crops the window and looks like zoom.
   return {
     video: {
       frameRate: { ideal: preset.frameRate },
@@ -121,13 +118,6 @@ export function displayMediaConstraints(preset: ScreenQualityPreset): DisplayMed
       // @ts-expect-error resizeMode avoids crop-and-scale on display tracks
       resizeMode: 'none',
     },
-    // Optional tab/system audio (Chrome shows a checkbox). Receiver has a separate volume slider.
-    audio: {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      // @ts-expect-error suppressLocalAudioPlayback is Chromium-specific
-      suppressLocalAudioPlayback: true,
-    },
+    audio: false,
   }
 }

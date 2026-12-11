@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { FULLSCREEN_FAILED_MESSAGE } from '../userFacingErrors'
-import { ScreenStage } from './ScreenStage'
+import { FULLSCREEN_FAILED_MESSAGE } from '../../userFacingErrors'
+import { StreamPreview } from './StreamPreview'
 
 beforeEach(() => {
   HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined)
@@ -12,22 +12,25 @@ const idleProps = {
   stream: null,
   sharerName: null,
   isLocal: false,
-  channelName: 'sala-geral',
-  screenQuality: '1080p' as const,
   isLive: false,
+  canStart: true,
+  onStart: () => {},
 }
 
-describe('ScreenStage', () => {
-  it('hides quality and FPS when nobody is sharing', () => {
-    const { container } = render(<ScreenStage {...idleProps} />)
-    expect(screen.queryByTestId('quality-badge')).not.toBeInTheDocument()
+describe('StreamPreview', () => {
+  it('shows the idle invite without live metrics', () => {
+    const { container } = render(<StreamPreview {...idleProps} />)
+    expect(screen.getByTestId('stage-start')).toBeInTheDocument()
+    expect(screen.queryByText('AO VIVO')).not.toBeInTheDocument()
     expect(container.textContent).not.toMatch(/FPS/i)
-    expect(container.textContent).not.toMatch(/1080p/)
+    expect(screen.queryByTestId('quality-badge')).not.toBeInTheDocument()
   })
 
-  it('shows the quality badge while sharing', () => {
-    render(<ScreenStage {...idleProps} stream={new MediaStream()} isLive />)
-    expect(screen.getByTestId('quality-badge').textContent).toMatch(/FPS/)
+  it('shows AO VIVO and 1080p while sharing', () => {
+    render(<StreamPreview {...idleProps} stream={new MediaStream()} isLive />)
+    expect(screen.getByText('AO VIVO')).toBeInTheDocument()
+    expect(screen.getByTestId('quality-badge')).toHaveTextContent('1080p')
+    expect(screen.getByTestId('quality-badge').textContent).not.toMatch(/FPS/i)
   })
 
   it('reports a Portuguese error when fullscreen is blocked', async () => {
@@ -39,7 +42,7 @@ describe('ScreenStage', () => {
     })
 
     render(
-      <ScreenStage
+      <StreamPreview
         {...idleProps}
         stream={new MediaStream()}
         onFullscreenError={onFullscreenError}

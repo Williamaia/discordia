@@ -27,7 +27,6 @@ export class LiveKitSfu {
     private readonly callbacks: {
       onRemoteStream: (userId: string, stream: MediaStream) => void
       onRemoteStreamRemoved: (userId: string) => void
-      onSpeakingChange: (userId: string, speaking: boolean) => void
       onError: (message: string) => void
     },
   ) {}
@@ -50,21 +49,12 @@ export class LiveKitSfu {
       this.deliver(track, participant)
     })
     room.on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
-      if (track.source === Track.Source.Microphone) {
+      if (track.source === Track.Source.ScreenShare) {
         this.callbacks.onRemoteStreamRemoved(participant.identity)
       }
     })
     room.on(RoomEvent.ParticipantDisconnected, (participant) => {
       this.callbacks.onRemoteStreamRemoved(participant.identity)
-    })
-    room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
-      const active = new Set(speakers.map((s) => s.identity))
-      if (room.localParticipant) {
-        this.callbacks.onSpeakingChange('local', active.has(room.localParticipant.identity))
-      }
-      for (const participant of room.remoteParticipants.values()) {
-        this.callbacks.onSpeakingChange(participant.identity, active.has(participant.identity))
-      }
     })
     room.on(RoomEvent.Disconnected, () => {
       logWebrtc('LiveKit desconectado')
@@ -82,32 +72,10 @@ export class LiveKitSfu {
   }
 
   private deliver(track: RemoteTrack, participant: RemoteParticipant): void {
+    if (track.kind === 'audio') return
     const media = track.mediaStreamTrack
     if (!media || media.readyState === 'ended') return
     this.callbacks.onRemoteStream(participant.identity, new MediaStream([media]))
-  }
-
-  async publishMicrophone(track: MediaStreamTrack): Promise<void> {
-    if (!this.room) return
-    await this.unpublishSource(Track.Source.Microphone)
-    await this.room.localParticipant.publishTrack(track, { source: Track.Source.Microphone })
-    logWebrtc('LiveKit microfone publicado')
-  }
-
-  async replaceMicrophone(track: MediaStreamTrack): Promise<void> {
-    if (!this.room) return
-    const pub = this.room.localParticipant.getTrackPublication(Track.Source.Microphone)
-    if (pub?.track && 'replaceTrack' in pub.track) {
-      await pub.track.replaceTrack(track)
-      return
-    }
-    await this.publishMicrophone(track)
-  }
-
-  setMicrophoneEnabled(enabled: boolean): void {
-    const pub = this.room?.localParticipant.getTrackPublication(Track.Source.Microphone)
-    const media = pub?.track?.mediaStreamTrack
-    if (media) media.enabled = enabled
   }
 
   async publishScreen(stream: MediaStream, preset: ScreenQualityPreset): Promise<void> {
@@ -126,14 +94,6 @@ export class LiveKitSfu {
       simulcast: true,
     })
     this.screenPublications.push(videoPub.track as LocalTrack)
-
-    const audio = stream.getAudioTracks()[0]
-    if (audio) {
-      const audioPub = await this.room.localParticipant.publishTrack(audio, {
-        source: Track.Source.ScreenShareAudio,
-      })
-      if (audioPub.track) this.screenPublications.push(audioPub.track)
-    }
     logWebrtc('LiveKit tela publicada (um encode)', {
       quality: `${preset.width}x${preset.height}`,
       maxBitrate: preset.maxBitrate,
