@@ -17,7 +17,7 @@ export function StreamControls({
 }: StreamControlsProps) {
   return (
     <footer className="stream-controls" data-testid="controls">
-      <div className="controls-status">
+      <div className="controls-panel" data-testid="controls-panel">
         <input
           className="room-name-input"
           data-testid="channel-name-input"
@@ -26,9 +26,6 @@ export function StreamControls({
           aria-label="Nome da sala"
           onChange={(e) => onRoomNameChange(e.target.value)}
         />
-      </div>
-
-      <div className="controls-actions">
         <span className="quality-pill" data-testid="quality-fixed">
           1080p
         </span>

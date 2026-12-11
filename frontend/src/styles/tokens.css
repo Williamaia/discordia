@@ -12,6 +12,11 @@
   --font-script: 'Permanent Marker', Georgia, serif;
   --radius: 14px;
   --radius-lg: 20px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --motion: 150ms;
   --glow: 0 0 10px rgba(133, 0, 255, 0.28);
   --glow-lime: 0 0 8px rgba(184, 255, 0, 0.22);
 }

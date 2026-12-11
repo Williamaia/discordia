@@ -34,6 +34,7 @@ export function Sidebar({ active, connected, onSelect, onLeave }: SidebarProps) 
               type="button"
               className={`sidebar-item${isActive ? ' is-active' : ''}`}
               data-testid={`nav-${item.id}`}
+              data-tooltip={item.label}
               aria-label={item.label}
               title={item.label}
               aria-current={isActive ? 'page' : undefined}
@@ -45,8 +46,10 @@ export function Sidebar({ active, connected, onSelect, onLeave }: SidebarProps) 
         })}
       </nav>
 
-      <ConnectionStatus connected={connected} />
-      <AccountMenu onLeave={onLeave} />
+      <div className="sidebar-account">
+        <ConnectionStatus connected={connected} />
+        <AccountMenu onLeave={onLeave} />
+      </div>
     </aside>
   )
 }

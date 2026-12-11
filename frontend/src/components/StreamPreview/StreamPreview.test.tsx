@@ -18,9 +18,10 @@ describe('StreamPreview', () => {
   it('shows an empty idle stage without live metrics or a start CTA', () => {
     const { container } = render(<StreamPreview {...idleProps} />)
     expect(screen.getByTestId('stage-idle')).toBeInTheDocument()
+    expect(screen.getByText('Pronto para transmitir')).toBeInTheDocument()
+    expect(screen.getByText('Use Iniciar na barra abaixo')).toBeInTheDocument()
     expect(screen.queryByTestId('stage-start')).not.toBeInTheDocument()
     expect(screen.queryByText('AO VIVO')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Compartilhe sua tela/i)).not.toBeInTheDocument()
     expect(container.textContent).not.toMatch(/FPS/i)
     expect(screen.queryByTestId('quality-badge')).not.toBeInTheDocument()
     expect(container.querySelector('.particle-field')).toBeNull()

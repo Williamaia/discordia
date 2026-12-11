@@ -7,6 +7,7 @@ export function ConnectionStatus({ connected }: ConnectionStatusProps) {
     <span
       className={`connection-dot${connected ? ' is-on' : ''}`}
       data-testid="connection-status"
+      data-tooltip={connected ? 'Conectado' : 'Offline'}
       title={connected ? 'Conectado' : 'Offline'}
       aria-label={connected ? 'Conectado' : 'Offline'}
     />

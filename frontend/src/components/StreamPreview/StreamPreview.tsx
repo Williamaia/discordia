@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
+import { IconScreen } from '../Icons'
 import { FULLSCREEN_FAILED_MESSAGE, toggleElementFullscreen } from '../../userFacingErrors'
 
 interface StreamPreviewProps {
@@ -70,7 +71,11 @@ export function StreamPreview({
             onDoubleClick={() => void toggleFullscreen()}
           />
         ) : (
-          <div className="stage-empty" data-testid="stage-idle" />
+          <div className="stage-empty" data-testid="stage-idle">
+            <IconScreen size={36} />
+            <p className="stage-empty-title">Pronto para transmitir</p>
+            <p className="stage-empty-hint">Use Iniciar na barra abaixo</p>
+          </div>
         )}
       </div>
     </section>

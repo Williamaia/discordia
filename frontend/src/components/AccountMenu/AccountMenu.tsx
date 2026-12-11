@@ -21,6 +21,7 @@ export function AccountMenu({ onLeave }: AccountMenuProps) {
         type="button"
         className={`sidebar-item${open ? ' is-active' : ''}`}
         data-testid="account-menu-button"
+        data-tooltip="Menu"
         aria-label="Menu da conta"
         aria-expanded={open}
         title="Menu"

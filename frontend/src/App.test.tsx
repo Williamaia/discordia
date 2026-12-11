@@ -96,10 +96,14 @@ describe('StreamControls', () => {
       />,
     )
 
+    const panel = screen.getByTestId('controls-panel')
+    expect(panel).toContainElement(screen.getByTestId('channel-name-input'))
+    expect(panel).toContainElement(screen.getByTestId('quality-fixed'))
+    expect(panel).toContainElement(screen.getByTestId('fullscreen-dock'))
+    expect(panel).toContainElement(screen.getByTestId('screen-button'))
     expect(screen.getByTestId('quality-fixed')).toHaveTextContent('1080p')
     expect(screen.queryByTestId('quality-select')).not.toBeInTheDocument()
     expect(screen.queryByText('720p')).not.toBeInTheDocument()
-    expect(screen.queryByText('Pronto para transmitir')).not.toBeInTheDocument()
     expect(screen.queryByTestId('mic-button')).not.toBeInTheDocument()
     expect(container.querySelectorAll('[data-testid="quality-fixed"], .quality-pill')).toHaveLength(1)
     await user.click(screen.getByTestId('screen-button'))
@@ -126,7 +130,9 @@ describe('Sidebar and views', () => {
       <Sidebar active="stream" connected onSelect={() => {}} onLeave={() => {}} />,
     )
     expect(screen.getByTestId('nav-stream')).toHaveAttribute('aria-label', 'Stream')
+    expect(screen.getByTestId('nav-stream')).toHaveAttribute('title', 'Stream')
     expect(screen.getByTestId('nav-participants')).toHaveAttribute('aria-label', 'Participantes')
+    expect(screen.getByTestId('nav-participants')).toHaveAttribute('title', 'Participantes')
     expect(screen.queryByTestId('nav-settings')).not.toBeInTheDocument()
     expect(screen.queryByTestId('nav-about')).not.toBeInTheDocument()
     expect(screen.getByTestId('connection-status')).toBeInTheDocument()

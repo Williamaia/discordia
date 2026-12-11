@@ -19,9 +19,27 @@ describe('VYBE tokens', () => {
     expect(css).toContain('--vybe-stop: #f52d58')
   })
 
+  it('defines spacing and motion tokens', () => {
+    expect(css).toContain('--space-1: 4px')
+    expect(css).toContain('--space-2: 8px')
+    expect(css).toContain('--space-3: 12px')
+    expect(css).toContain('--space-4: 16px')
+    expect(css).toContain('--motion: 150ms')
+  })
+
   it('disables decorative motion when the user prefers reduced motion', () => {
     expect(css).toContain('prefers-reduced-motion: reduce')
     expect(css).toContain('animation-duration: 0.01ms !important')
+  })
+
+  it('centers a 16:9 stage without stretching or a split dock', () => {
+    expect(styles).toContain('width: 100vw')
+    expect(styles).toContain('height: 100vh')
+    expect(styles).toContain('min(100%, 1280px)')
+    expect(styles).toContain('aspect-ratio: 16 / 9')
+    expect(styles).not.toMatch(/\.stream-controls\s*\{[^}]*space-between/)
+    expect(styles).toMatch(/\.stage-card\s*\{[^}]*height:\s*auto/)
+    expect(styles).toMatch(/\.stage-card\s*\{[^}]*max-height:\s*100%/)
   })
 
   it('keeps VYBE lettering compact on the join card', () => {
