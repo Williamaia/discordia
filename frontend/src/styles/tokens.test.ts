@@ -35,10 +35,10 @@ describe('VYBE tokens', () => {
   it('centers a 16:9 stage without stretching or a split dock', () => {
     expect(styles).toContain('width: 100vw')
     expect(styles).toContain('height: 100vh')
-    expect(styles).toContain('min(100%, 1280px)')
+    expect(styles).not.toContain('min(100%, 1280px)')
     expect(styles).toContain('aspect-ratio: 16 / 9')
     expect(styles).not.toMatch(/\.stream-controls\s*\{[^}]*space-between/)
-    expect(styles).toMatch(/\.stage-card\s*\{[^}]*height:\s*auto/)
+    expect(styles).toMatch(/\.stage-card\s*\{[^}]*max-width:\s*100%/)
     expect(styles).toMatch(/\.stage-card\s*\{[^}]*max-height:\s*100%/)
   })
 

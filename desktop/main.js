@@ -1,5 +1,6 @@
 const path = require('node:path')
 const os = require('node:os')
+const { execFile } = require('node:child_process')
 const {
   app,
   BrowserWindow,
@@ -76,6 +77,8 @@ const GAME_SCAN_INTERVAL_MS = 5_000
 
 /** Source the renderer asked us to capture; reused on every re-acquisition. */
 let preferredSourceId = null
+/** Process owning the captured window; its audio is the only one we send. */
+let preferredAudioPid = null
 /** When true, the next request falls back to a full screen (exclusive fullscreen). */
 let preferScreenFallback = false
 
@@ -124,6 +127,63 @@ function serializeSource(source) {
   }
 }
 
+/**
+ * Process that owns a captured window, so we can capture that process' audio
+ * instead of the whole system mix (which would include Discord).
+ * A window id looks like "window:<hwnd>:<n>".
+ */
+function resolveWindowPid(sourceId) {
+  const hwnd = sourceId.split(':')[1]
+  if (!/^\d+$/.test(hwnd ?? '')) return Promise.resolve(null)
+
+  const script = `
+Add-Type -Namespace Vybe -Name Win -MemberDefinition '
+[DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int lpdwProcessId);
+'
+$owner = 0
+[void][Vybe.Win]::GetWindowThreadProcessId([IntPtr]${hwnd}, [ref]$owner)
+$owner
+`
+
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 5_000 },
+      (error, stdout) => {
+        if (error) {
+          log('CAPTURE_ERROR', 'falha ao descobrir processo da janela', error.message)
+          return resolve(null)
+        }
+        const pid = Number(stdout.trim())
+        resolve(Number.isInteger(pid) && pid > 0 ? pid : null)
+      },
+    )
+  })
+}
+
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Loopback só do processo do jogo. Mix de sistema (área de trabalho) misturaria a call Discord.
+ */
+function audioForCapture() {
+  if (process.platform !== 'win32') return null
+  if (!preferredAudioPid) return null
+  if (!isProcessAlive(preferredAudioPid)) {
+    log('CAPTURE', 'processo do jogo encerrado — compartilhando sem áudio')
+    return null
+  }
+  return { id: `applicationLoopback:${preferredAudioPid}`, name: 'Áudio do jogo' }
+}
+
 function registerCaptureIpc() {
   ipcMain.handle('capture:list', async () => {
     const sources = await listSources({ withThumbnails: true })
@@ -134,12 +194,20 @@ function registerCaptureIpc() {
   ipcMain.handle('capture:select', async (_event, sourceId) => {
     preferredSourceId = typeof sourceId === 'string' ? sourceId : null
     preferScreenFallback = false
-    log('CAPTURE', 'fonte selecionada', { sourceId: preferredSourceId })
+    preferredAudioPid =
+      preferredSourceId && preferredSourceId.startsWith('window:')
+        ? await resolveWindowPid(preferredSourceId)
+        : null
+    log('CAPTURE', 'fonte selecionada', {
+      sourceId: preferredSourceId,
+      audioPid: preferredAudioPid,
+    })
     return true
   })
 
   ipcMain.handle('capture:clear', () => {
     preferredSourceId = null
+    preferredAudioPid = null
     preferScreenFallback = false
     log('CAPTURE', 'fonte limpa')
     return true
@@ -201,6 +269,7 @@ async function resolveRequestedSource() {
   const chosen = await pickSourceFromMenu(sources)
   if (!chosen) return null
   preferredSourceId = chosen.id
+  preferredAudioPid = chosen.id.startsWith('window:') ? await resolveWindowPid(chosen.id) : null
   return { source: chosen, mode: 'menu' }
 }
 
@@ -213,12 +282,13 @@ function registerCaptureHandler(targetSession) {
           callback({})
           return
         }
+        const audio = audioForCapture()
         log('CAPTURE', 'captura concedida', {
           mode: resolved.mode,
           name: resolved.source.name,
-          audio: 'nenhum',
+          audio: audio ? audio.id : 'nenhum',
         })
-        callback({ video: resolved.source })
+        callback(audio ? { video: resolved.source, audio } : { video: resolved.source })
       })
       .catch((error) => {
         log('CAPTURE_ERROR', 'falha ao resolver fonte', error?.message ?? error)
@@ -263,7 +333,7 @@ function startGameDetection(window) {
 }
 
 function allowMediaPermissions(targetSession) {
-  const allowed = new Set(['media', 'display-capture', 'fullscreen'])
+  const allowed = new Set(['media', 'display-capture', 'audioCapture', 'fullscreen'])
 
   targetSession.setPermissionRequestHandler((_contents, permission, callback) => {
     callback(allowed.has(permission))

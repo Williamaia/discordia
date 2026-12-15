@@ -39,6 +39,19 @@ describe('StreamPreview', () => {
     expect(screen.queryByText('1080p')).not.toBeInTheDocument()
   })
 
+  it('plays remote game audio and keeps the local preview silent', () => {
+    const { rerender } = render(
+      <StreamPreview stream={new MediaStream()} sharerName="Maria" isLocal={false} />,
+    )
+    const remoteAudio = screen.getByTestId('screen-audio') as HTMLAudioElement
+    expect(remoteAudio.muted).toBe(false)
+    expect((screen.getByTestId('screen-video') as HTMLVideoElement).muted).toBe(true)
+
+    rerender(<StreamPreview stream={new MediaStream()} sharerName="Você" isLocal />)
+    expect(screen.queryByTestId('screen-audio')).not.toBeInTheDocument()
+    expect((screen.getByTestId('screen-video') as HTMLVideoElement).muted).toBe(true)
+  })
+
   it('reports a Portuguese error when fullscreen is blocked', async () => {
     const user = userEvent.setup()
     const onFullscreenError = vi.fn()

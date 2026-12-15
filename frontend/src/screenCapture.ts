@@ -8,6 +8,7 @@ export type GameDisplayMediaOptions = DisplayMediaStreamOptions & {
   /** Prefer apps/windows over full-monitor capture in the picker. */
   monitorTypeSurfaces?: 'include' | 'exclude'
   systemAudio?: 'include' | 'exclude'
+  windowAudio?: 'exclude' | 'system' | 'window'
   controller?: CaptureController
 }
 
@@ -66,7 +67,7 @@ export function gameDisplayMediaConstraints(
 
   const options: GameDisplayMediaOptions = {
     video,
-    audio: false,
+    audio: windowAudioConstraints(),
     preferCurrentTab: false,
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',
@@ -75,6 +76,7 @@ export function gameDisplayMediaConstraints(
     // windows from the picker, which would otherwise leave nothing to select.
     monitorTypeSurfaces: 'include',
     systemAudio: 'exclude',
+    windowAudio: 'window',
   }
 
   if (controller) {
@@ -82,6 +84,14 @@ export function gameDisplayMediaConstraints(
   }
 
   return options
+}
+
+function windowAudioConstraints(): MediaTrackConstraints {
+  return {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+  }
 }
 
 /** Fallback when the browser rejects monitorTypeSurfaces / audio extras. */
@@ -95,7 +105,7 @@ export function gameDisplayMediaConstraintsFallback(
       displaySurface: 'window',
       resizeMode: 'none',
     } as MediaTrackConstraints,
-    audio: false,
+    audio: windowAudioConstraints(),
   }
   if (controller) {
     options.controller = controller
@@ -143,22 +153,20 @@ export async function acquireGameDisplayMedia(
   })
 
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia(
+    return await navigator.mediaDevices.getDisplayMedia(
       gameDisplayMediaConstraints(preset, firstController),
     )
-    return stripAudioTracks(stream)
   } catch (e) {
     if (e instanceof DOMException && e.name === 'NotAllowedError') {
       logCaptureError('usuário cancelou ou navegador bloqueou o seletor', e)
       throw e
     }
-    logCaptureError('constraints avançadas rejeitadas — tentando fallback janela/vídeo', e)
+    logCaptureError('constraints avançadas rejeitadas — tentando fallback janela/áudio', e)
     const fallbackController = createCaptureController()
     try {
-      const fallback = await navigator.mediaDevices.getDisplayMedia(
+      return await navigator.mediaDevices.getDisplayMedia(
         gameDisplayMediaConstraintsFallback(preset, fallbackController),
       )
-      return stripAudioTracks(fallback)
     } catch (e2) {
       if (e2 instanceof DOMException && e2.name === 'NotAllowedError') {
         throw e2
@@ -187,15 +195,6 @@ export function describeCaptureTrack(track: MediaStreamTrack): Record<string, un
     deviceId: settings.deviceId,
     cursor: settings.cursor,
   }
-}
-
-/** Drop any audio the picker still attached so published streams are video-only. */
-export function stripAudioTracks(stream: MediaStream): MediaStream {
-  for (const track of stream.getAudioTracks()) {
-    track.stop()
-    stream.removeTrack(track)
-  }
-  return stream
 }
 
 export type CaptureWatchdogCallbacks = {

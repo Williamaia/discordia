@@ -15,7 +15,6 @@ import {
   logCaptureError,
   logWebrtc,
   startCaptureWatchdog,
-  stripAudioTracks,
 } from './screenCapture'
 
 type PeerMap = Map<string, RTCPeerConnection>
@@ -48,6 +47,7 @@ export class WebRtcManager {
   private ignoreOffer = new Set<string>()
   /** Outbound screen-share senders kept across stop/start so replaceTrack works without refresh. */
   private screenVideoSenders = new Map<string, RTCRtpSender>()
+  private screenAudioSenders = new Map<string, RTCRtpSender>()
   /** Inbound screen streams per peer, so a restarted share can be shown again. */
   private remoteScreenStreams = new Map<string, MediaStream>()
   /** Peers that joined mid-share and still need an offer carrying our screen. */
@@ -139,6 +139,11 @@ export class WebRtcManager {
         const sender = pc.addTrack(videoTrack, this.screenStream)
         this.screenVideoSenders.set(remoteUserId, sender)
       }
+      const audioTrack = this.screenStream.getAudioTracks()[0]
+      if (audioTrack) {
+        const sender = pc.addTrack(audioTrack, this.screenStream)
+        this.screenAudioSenders.set(remoteUserId, sender)
+      }
     }
 
     this.preferHardwareVideoCodecs(pc)
@@ -189,17 +194,24 @@ export class WebRtcManager {
 
     pc.ontrack = (event) => {
       const track = event.track
-      // Prefer a stream that actually contains this track (screen share often arrives alone).
-      let stream = event.streams[0]
-      if (!stream || !stream.getTracks().some((t) => t.id === track.id)) {
-        stream = new MediaStream([track])
+      let incoming = event.streams[0]
+      if (!incoming || !incoming.getTracks().some((t) => t.id === track.id)) {
+        incoming = new MediaStream([track])
       }
 
-      const deliver = () => this.onRemoteStream(remoteUserId, stream!)
-
-      if (track.kind === 'video') {
-        this.remoteScreenStreams.set(remoteUserId, stream)
+      let combined = this.remoteScreenStreams.get(remoteUserId)
+      if (!combined) {
+        combined = incoming
+        this.remoteScreenStreams.set(remoteUserId, combined)
+      } else {
+        for (const t of incoming.getTracks()) {
+          if (!combined.getTracks().some((existing) => existing.id === t.id)) {
+            combined.addTrack(t)
+          }
+        }
       }
+
+      const deliver = () => this.onRemoteStream(remoteUserId, combined)
 
       // Chrome can fire ontrack while the track is still muted → black frame until unmute.
       if (track.kind === 'video' && track.muted) {
@@ -357,7 +369,7 @@ export class WebRtcManager {
   }
 
   private async acquireDisplayMedia(preset: ScreenQualityPreset): Promise<MediaStream> {
-    return stripAudioTracks(await acquireGameDisplayMedia(preset))
+    return acquireGameDisplayMedia(preset)
   }
 
   private async bindScreenStream(
@@ -382,8 +394,6 @@ export class WebRtcManager {
         'aviso: superfície é monitor inteiro — para jogos, prefira a janela/aplicativo no seletor',
       )
     }
-
-    stripAudioTracks(stream)
 
     try {
       // Only frameRate — width/height applyConstraints crops and looks like zoom.
@@ -430,7 +440,7 @@ export class WebRtcManager {
     this.startCaptureWatchdogFor(stream)
     logWebrtc(opts.isRecovery ? 'track substituída (recuperação)' : 'track criada', {
       videoTrackId: videoTrack.id,
-      audioTracks: 0,
+      audioTracks: stream.getAudioTracks().length,
       peers: this.peers.size,
     })
 
@@ -463,6 +473,27 @@ export class WebRtcManager {
         await this.applyVideoEncoding(videoSender, videoTrack, preset)
         needsOffer = true
         logWebrtc('addTrack vídeo', { peer: remoteUserId })
+      }
+
+      const audioTrack = stream.getAudioTracks()[0]
+      let audioSender = this.screenAudioSenders.get(remoteUserId)
+      if (audioSender && !pc.getSenders().includes(audioSender)) {
+        this.screenAudioSenders.delete(remoteUserId)
+        audioSender = undefined
+      }
+
+      if (audioTrack) {
+        if (audioSender) {
+          await audioSender.replaceTrack(audioTrack)
+          logWebrtc('replaceTrack áudio', { peer: remoteUserId })
+        } else {
+          audioSender = pc.addTrack(audioTrack, stream)
+          this.screenAudioSenders.set(remoteUserId, audioSender)
+          needsOffer = true
+          logWebrtc('addTrack áudio', { peer: remoteUserId })
+        }
+      } else if (audioSender) {
+        await audioSender.replaceTrack(null)
       }
 
       if (needsOffer) {
@@ -665,6 +696,15 @@ export class WebRtcManager {
           logCaptureError('falha ao limpar sender de vídeo', e)
         }
       }
+      const audioSender = this.screenAudioSenders.get(remoteUserId)
+      if (audioSender && pc.getSenders().includes(audioSender)) {
+        try {
+          await audioSender.replaceTrack(null)
+          logWebrtc('track áudio limpa', { peer: remoteUserId })
+        } catch (e) {
+          logCaptureError('falha ao limpar sender de áudio', e)
+        }
+      }
     }
 
     for (const track of screenTracks) {
@@ -704,6 +744,7 @@ export class WebRtcManager {
       this.peers.delete(remoteUserId)
     }
     this.screenVideoSenders.delete(remoteUserId)
+    this.screenAudioSenders.delete(remoteUserId)
     this.remoteScreenStreams.delete(remoteUserId)
     this.pendingScreenRenegotiation.delete(remoteUserId)
     this.onRemoteStreamRemoved(remoteUserId)
@@ -720,5 +761,6 @@ export class WebRtcManager {
     }
     await this.stopScreenShare(false)
     this.screenVideoSenders.clear()
+    this.screenAudioSenders.clear()
   }
 }

@@ -22,6 +22,7 @@ export type LiveKitJoin = {
 export class LiveKitSfu {
   private room: Room | null = null
   private screenPublications: LocalTrack[] = []
+  private remoteStreams = new Map<string, MediaStream>()
 
   constructor(
     private readonly callbacks: {
@@ -49,11 +50,10 @@ export class LiveKitSfu {
       this.deliver(track, participant)
     })
     room.on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
-      if (track.source === Track.Source.ScreenShare) {
-        this.callbacks.onRemoteStreamRemoved(participant.identity)
-      }
+      this.dropTrack(track, participant)
     })
     room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+      this.remoteStreams.delete(participant.identity)
       this.callbacks.onRemoteStreamRemoved(participant.identity)
     })
     room.on(RoomEvent.Disconnected, () => {
@@ -71,11 +71,38 @@ export class LiveKitSfu {
     }
   }
 
+  private isScreenShareTrack(track: RemoteTrack): boolean {
+    return (
+      track.source === Track.Source.ScreenShare ||
+      track.source === Track.Source.ScreenShareAudio
+    )
+  }
+
   private deliver(track: RemoteTrack, participant: RemoteParticipant): void {
-    if (track.kind === 'audio') return
+    if (!this.isScreenShareTrack(track)) return
     const media = track.mediaStreamTrack
     if (!media || media.readyState === 'ended') return
-    this.callbacks.onRemoteStream(participant.identity, new MediaStream([media]))
+
+    let stream = this.remoteStreams.get(participant.identity)
+    if (!stream) {
+      stream = new MediaStream()
+      this.remoteStreams.set(participant.identity, stream)
+    }
+    if (!stream.getTracks().some((existing) => existing.id === media.id)) {
+      stream.addTrack(media)
+    }
+    this.callbacks.onRemoteStream(participant.identity, stream)
+  }
+
+  private dropTrack(track: RemoteTrack, participant: RemoteParticipant): void {
+    const stream = this.remoteStreams.get(participant.identity)
+    if (stream && track.mediaStreamTrack) {
+      stream.removeTrack(track.mediaStreamTrack)
+    }
+    if (track.source === Track.Source.ScreenShare) {
+      this.remoteStreams.delete(participant.identity)
+      this.callbacks.onRemoteStreamRemoved(participant.identity)
+    }
   }
 
   async publishScreen(stream: MediaStream, preset: ScreenQualityPreset): Promise<void> {
@@ -94,9 +121,19 @@ export class LiveKitSfu {
       simulcast: true,
     })
     this.screenPublications.push(videoPub.track as LocalTrack)
+
+    const audio = stream.getAudioTracks()[0]
+    if (audio) {
+      const audioPub = await this.room.localParticipant.publishTrack(audio, {
+        source: Track.Source.ScreenShareAudio,
+      })
+      this.screenPublications.push(audioPub.track as LocalTrack)
+    }
+
     logWebrtc('LiveKit tela publicada (um encode)', {
       quality: `${preset.width}x${preset.height}`,
       maxBitrate: preset.maxBitrate,
+      hasAudio: Boolean(audio),
     })
   }
 
@@ -117,6 +154,7 @@ export class LiveKitSfu {
     const room = this.room
     this.room = null
     this.screenPublications = []
+    this.remoteStreams.clear()
     if (!room) return
     await room.disconnect(true)
   }

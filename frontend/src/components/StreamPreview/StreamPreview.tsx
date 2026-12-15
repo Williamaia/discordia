@@ -22,6 +22,7 @@ export function StreamPreview({
   const internalRef = useRef<HTMLElement>(null)
   const stageRef = externalRef ?? internalRef
   const videoRef = useRef<HTMLVideoElement>(null)
+  const audioRef = useRef<HTMLAudioElement>(null)
 
   useEffect(() => {
     const el = videoRef.current
@@ -38,6 +39,27 @@ export function StreamPreview({
       }, 100)
     })
   }, [stream])
+
+  useEffect(() => {
+    const el = audioRef.current
+    if (!el) return
+    if (!stream || isLocal) {
+      el.srcObject = null
+      return
+    }
+    el.srcObject = stream
+    el.muted = false
+    const retry = () => {
+      void el.play().catch(() => {})
+    }
+    void el.play().catch(() => {
+      stageRef.current?.addEventListener('pointerdown', retry, { once: true })
+    })
+    return () => {
+      stageRef.current?.removeEventListener('pointerdown', retry)
+      el.srcObject = null
+    }
+  }, [stream, isLocal, stageRef])
 
   const toggleFullscreen = useCallback(async () => {
     const stage = stageRef.current
@@ -93,7 +115,11 @@ export function StreamPreview({
             data-testid="screen-video"
             onDoubleClick={() => void toggleFullscreen()}
           />
-        ) : (
+        ) : null}
+        {hasStream && !isLocal ? (
+          <audio ref={audioRef} autoPlay data-testid="screen-audio" className="sr-only" />
+        ) : null}
+        {hasStream ? null : (
           <div className="stage-empty" data-testid="stage-idle">
             <IconScreen size={36} />
             <p className="stage-empty-title">Pronto para transmitir</p>

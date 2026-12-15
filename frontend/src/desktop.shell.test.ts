@@ -6,10 +6,10 @@ const main = readFileSync(resolve(__dirname, '../../desktop/main.js'), 'utf8')
 const pkg = readFileSync(resolve(__dirname, '../../desktop/package.json'), 'utf8')
 
 describe('desktop shell identity and capture', () => {
-  it('grants display media as video only', () => {
-    expect(main).toContain('callback({ video: resolved.source })')
-    expect(main).not.toContain('applicationLoopback')
-    expect(main).not.toContain('audioForCapture')
+  it('grants process loopback audio without system mix', () => {
+    expect(main).toContain('audioForCapture')
+    expect(main).toContain('applicationLoopback')
+    expect(main).not.toMatch(/audio:\s*['"]loopback['"]/)
   })
 
   it('shows VYBE without changing technical appId', () => {

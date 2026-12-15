@@ -118,6 +118,10 @@ export function displayMediaConstraints(preset: ScreenQualityPreset): DisplayMed
       // @ts-expect-error resizeMode avoids crop-and-scale on display tracks
       resizeMode: 'none',
     },
-    audio: false,
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
   }
 }

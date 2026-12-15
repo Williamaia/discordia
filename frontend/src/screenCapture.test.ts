@@ -36,7 +36,7 @@ describe('acquireGameDisplayMedia', () => {
     expect(first.controller).not.toBe(second.controller)
   })
 
-  it('requests video only from getDisplayMedia', async () => {
+  it('requests window audio without system mix from getDisplayMedia', async () => {
     const getDisplayMedia = vi.fn().mockResolvedValue(new MediaStream())
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -45,7 +45,11 @@ describe('acquireGameDisplayMedia', () => {
 
     await acquireGameDisplayMedia(getScreenQuality('1080p'))
 
-    const options = getDisplayMedia.mock.calls[0][0] as { audio?: boolean }
-    expect(options.audio).toBe(false)
+    const options = getDisplayMedia.mock.calls[0][0] as {
+      audio?: boolean | MediaTrackConstraints
+      systemAudio?: string
+    }
+    expect(options.audio).not.toBe(false)
+    expect(options.systemAudio).toBe('exclude')
   })
 })
